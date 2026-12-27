@@ -85,6 +85,15 @@ export function ShedsTab({ sheds, onRefresh, onError }: ShedsTabProps) {
     }
   };
 
+  const handleToggleCull = async (shed: Shed) => {
+    try {
+      await api.setShedCulled(shed.id, shed.is_culled ? { clear: true } : { culled_date: todayLocal() });
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('logSaveFailed'));
+    }
+  };
+
   const handleArchive = async (shed: Shed) => {
     try {
       await api.deleteShed(shed.id);
@@ -274,8 +283,15 @@ export function ShedsTab({ sheds, onRefresh, onError }: ShedsTabProps) {
               </div>
               <div>
                 <div className="text-slate-500">{t('flockAge')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
-                  {shed.age_weeks} {t('weeksShort')}
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-slate-900">
+                  <span>
+                    {shed.age_weeks} {t('weeksShort')}
+                  </span>
+                  {shed.is_culled && (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                      {t('culledBadge')}
+                    </span>
+                  )}
                 </div>
               </div>
               <div>
@@ -297,7 +313,20 @@ export function ShedsTab({ sheds, onRefresh, onError }: ShedsTabProps) {
 
             {shed.notes && <p className="mt-2 text-xs text-slate-500">{shed.notes}</p>}
 
-            <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+              {shed.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleCull(shed)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                    shed.is_culled
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
+                  }`}
+                >
+                  {shed.is_culled ? t('resumeCounting') : t('markCulled')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openEdit(shed)}

@@ -33,6 +33,8 @@ export interface Shed {
   placement_date: string;
   age_days: number;
   age_weeks: number;
+  culled_date?: string | null;
+  is_culled?: boolean;
   status: 'active' | 'rest' | 'archived';
   notes: string;
   today_log: {
@@ -141,6 +143,13 @@ export interface AnalyticsResponse {
     totalEggs: number;
     goodEggs: number;
     brokenEggs: number;
+    totalEggTrays?: number;
+    totalEggRevenue?: number;
+    totalFeedCost?: number;
+    totalProfit?: number;
+    avgProfitPerDay?: number;
+    latestEggRatePerTray?: number;
+    latestFeedRatePerKg?: number;
     brokenPct: number;
     totalFeedKg: number;
     totalMortality: number;
@@ -168,6 +177,12 @@ export interface AnalyticsResponse {
     eggs_good: number;
     eggs_broken: number;
     eggs_total: number;
+    eggs_trays?: number;
+    egg_rate_per_tray?: number;
+    feed_rate_per_kg?: number;
+    egg_revenue?: number;
+    feed_cost?: number;
+    daily_profit?: number;
     feed_kg: number;
     mortality: number;
     bird_count: number;
@@ -184,6 +199,12 @@ export interface AnalyticsResponse {
     eggs_good: number;
     eggs_broken: number;
     eggs_total: number;
+    eggs_trays?: number;
+    egg_rate_per_tray?: number;
+    feed_rate_per_kg?: number;
+    egg_revenue?: number;
+    feed_cost?: number;
+    daily_profit?: number;
     feed_kg: number;
     mortality: number;
     vaccines_done: number;
@@ -314,6 +335,44 @@ export interface EggSaleRecord {
   recorded_by_name: string | null;
 }
 
+export interface DailyRateRow {
+  date: string;
+  shed_count: number;
+  eggs_good: number;
+  eggs_broken: number;
+  eggs_trays: number;
+  total_trays: number;
+  feed_kg: number;
+  mortality: number;
+  culling: number;
+  feeds: { feed_item_id: number; item_name: string; quantity_kg: number }[];
+  saved_egg_rate: number | null;
+  saved_feed_rate: number | null;
+  notes: string;
+  effective_egg_rate: number;
+  effective_feed_rate: number;
+  cost_source: 'daily_override' | 'ingredients' | 'fallback';
+  egg_revenue: number;
+  feed_cost: number;
+  daily_profit: number;
+}
+
+export interface FeedIngredientRate {
+  feed_item_id: number;
+  item_name: string;
+  category_name: string;
+  rate_per_kg: number;
+  rate_date: string | null;
+}
+
+export interface DailyRatesResponse {
+  range: { from: string; to: string; shedId: number | 'all' };
+  dailyRows: DailyRateRow[];
+  latestEggRate: number;
+  latestFeedRate: number;
+  ingredientRates: FeedIngredientRate[];
+}
+
 export interface SalesResponse {
   summary: {
     total_eggs_sold: number;
@@ -339,4 +398,42 @@ export interface MedicineLog {
   reason: string;
   notes: string;
   recorded_by_name: string | null;
+}
+
+export interface DailyRateRow {
+  date: string;
+  shed_count: number;
+  eggs_good: number;
+  eggs_broken: number;
+  eggs_trays: number;
+  total_trays: number;
+  feed_kg: number;
+  mortality: number;
+  culling: number;
+  feeds: { feed_item_id: number; item_name: string; quantity_kg: number }[];
+  saved_egg_rate: number | null;
+  saved_feed_rate: number | null;
+  notes: string;
+  effective_egg_rate: number;
+  effective_feed_rate: number;
+  cost_source: 'daily_override' | 'ingredients' | 'fallback';
+  egg_revenue: number;
+  feed_cost: number;
+  daily_profit: number;
+}
+
+export interface FeedIngredientRate {
+  feed_item_id: number;
+  item_name: string;
+  category_name: string;
+  rate_per_kg: number;
+  rate_date: string | null;
+}
+
+export interface DailyRatesResponse {
+  range: { from: string; to: string; shedId: number | 'all' };
+  dailyRows: DailyRateRow[];
+  latestEggRate: number;
+  latestFeedRate: number;
+  ingredientRates: FeedIngredientRate[];
 }

@@ -230,6 +230,30 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_feed_txns_date ON feed_stock_txns(txn_date);
     CREATE INDEX IF NOT EXISTS idx_medicine_date ON medicine_logs(log_date);
     CREATE INDEX IF NOT EXISTS idx_egg_sales_date ON egg_sales(sale_date);
+
+    CREATE TABLE IF NOT EXISTS daily_rates (
+      rate_date TEXT PRIMARY KEY,
+      egg_rate_per_tray REAL NOT NULL DEFAULT 0,
+      feed_rate_per_kg REAL NOT NULL DEFAULT 0,
+      notes TEXT DEFAULT '',
+      updated_by INTEGER,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS feed_item_rates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      feed_item_id INTEGER NOT NULL,
+      rate_date TEXT NOT NULL,
+      rate_per_kg REAL NOT NULL DEFAULT 0,
+      updated_by INTEGER,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (feed_item_id, rate_date),
+      FOREIGN KEY (feed_item_id) REFERENCES feed_items(id) ON DELETE CASCADE,
+      FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_feed_item_rates_lookup ON feed_item_rates(feed_item_id, rate_date);
   `);
 
   migrateSchema(db);
@@ -238,6 +262,7 @@ export function initDatabase() {
   seedExtrasIfEmpty(db);
   seedFeedCatalog(db);
   backfillFeedItems(db);
+  seedRatesIfEmpty(db);
   return db;
 }
 
@@ -280,6 +305,18 @@ function migrateSchema(db) {
 
   // Simplified workflow: all submitted daily logs are saved directly without a pending/flagged review cycle
   db.exec("UPDATE daily_logs SET status = 'approved', review_note = '' WHERE status IN ('pending', 'flagged');");
+
+  // Add culled_date to sheds so bird age counts automatically until culled
+  const shedCols = new Set(
+    db.prepare('PRAGMA table_info(sheds)').all().map((c) => c.name)
+  );
+  if (!shedCols.has('culled_date')) {
+    db.exec('ALTER TABLE sheds ADD COLUMN culled_date TEXT;');
+  }
+
+  // Only 2 roles going forward: Supervisor (data entry) and Owner (data storage + rates + profit)
+  db.exec("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'worker');");
+  db.exec("UPDATE users SET active = 0 WHERE role = 'worker' AND active = 1;");
 }
 
 function ensureHierarchySeeded(db) {
@@ -374,6 +411,7 @@ function seedIfEmpty(db) {
   const worker2Id = Number(
     insertUser.run('Anil Singh', 'worker2@farm.local', hashPassword('worker123'), 'worker', '9876543213').lastInsertRowid
   );
+  db.exec("UPDATE users SET active = 0 WHERE role = 'worker';");
 
   const insertShed = db.prepare(`
     INSERT INTO sheds (code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes)
@@ -717,5 +755,52 @@ function backfillFeedItems(db) {
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
+  }
+}
+
+function seedRatesIfEmpty(db) {
+  const owner = db.prepare("SELECT id FROM users WHERE role = 'owner' LIMIT 1").get();
+  const rateCount = db.prepare('SELECT COUNT(*) AS cnt FROM daily_rates').get().cnt;
+  const today = toLocalDateStr();
+  const startDate = addDays(today, -30);
+
+  if (rateCount === 0) {
+    db.prepare(
+      `INSERT OR IGNORE INTO daily_rates (rate_date, egg_rate_per_tray, feed_rate_per_kg, notes, updated_by)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(startDate, 165, 32, 'Default starting rates (₹5.50/egg × 30, ₹32/kg feed)', owner?.id ?? null);
+  }
+
+  const itemRateCount = db.prepare('SELECT COUNT(*) AS cnt FROM feed_item_rates').get().cnt;
+  if (itemRateCount === 0) {
+    const defaults = new Map([
+      ['Layer Mash', 32],
+      ['Pre-Layer', 33],
+      ['Grower', 30],
+      ['Starter', 35],
+      ['Broiler Finisher', 36],
+      ['Maize (Corn)', 24],
+      ['Broken Rice', 22],
+      ['Bajra', 25],
+      ['De-oiled Rice Bran', 18],
+      ['Soybean Meal (Soya DOC)', 46],
+      ['Sunflower DOC', 34],
+      ['Fish Meal', 65],
+      ['Groundnut Cake', 42],
+      ['Shell Grit (Calcium)', 12],
+      ['Dicalcium Phosphate (DCP)', 48],
+      ['Salt', 8],
+      ['Vitamin-Mineral Premix', 180],
+      ['Toxin Binder', 95],
+    ]);
+    const items = db.prepare('SELECT id, name FROM feed_items').all();
+    const ins = db.prepare(
+      `INSERT OR IGNORE INTO feed_item_rates (feed_item_id, rate_date, rate_per_kg, updated_by)
+       VALUES (?, ?, ?, ?)`
+    );
+    for (const it of items) {
+      const rate = defaults.get(it.name);
+      if (rate != null) ins.run(it.id, startDate, rate, owner?.id ?? null);
+    }
   }
 }

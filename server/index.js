@@ -183,7 +183,9 @@ function getShedWithStats(shed, today) {
   const totalMort = mortRow?.total_mort ?? 0;
   const totalCull = mortRow?.total_cull ?? 0;
   const liveBirds = Math.max(0, shed.initial_birds - totalMort - totalCull);
-  const ageDays = Math.max(0, diffDays(today, shed.placement_date));
+  const culledDate = shed.culled_date || null;
+  const ageRefDate = culledDate && culledDate < today ? culledDate : today;
+  const ageDays = Math.max(0, diffDays(ageRefDate, shed.placement_date));
   const ageWeeks = Number((ageDays / 7).toFixed(1));
 
   const todayLog = db
@@ -222,6 +224,8 @@ function getShedWithStats(shed, today) {
     total_culling: totalCull,
     age_days: ageDays,
     age_weeks: ageWeeks,
+    culled_date: culledDate,
+    is_culled: Boolean(culledDate),
     today_log: todayLog || null,
     overdue_vaccines: overdueVaccines,
     due_today_vaccines: dueTodayVaccines,
@@ -283,7 +287,7 @@ app.post('/api/auth/login', (req, res) => {
   const user = db
     .prepare("SELECT * FROM users WHERE LOWER(email) = ? OR (phone != '' AND phone = ?)")
     .get(lower, identifier);
-  if (!user || !user.active || !verifyPassword(password, user.password_hash)) {
+  if (!user || !user.active || user.role === 'worker' || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid login credentials.' });
   }
 
@@ -465,6 +469,43 @@ app.delete('/api/sheds/:id', requireAuth, requireRole('owner'), (req, res) => {
   }
   db.prepare('DELETE FROM sheds WHERE id = ?').run(shedId);
   res.json({ deleted: true });
+});
+
+app.post('/api/sheds/:id/set-age', requireAuth, requireRole('supervisor', 'owner'), (req, res) => {
+  const shedId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
+  if (!existing) return res.status(404).json({ error: 'Shed not found.' });
+
+  const ageDays = Math.max(0, Math.round(Number(req.body?.age_days ?? -1)));
+  if (Number.isNaN(ageDays) || ageDays < 0) {
+    return res.status(400).json({ error: 'Enter a valid bird age in days (0 or more).' });
+  }
+  const today = toLocalDateStr();
+  const placementDate = addDays(today, -ageDays);
+  const clearCull = req.body?.clear_cull !== false;
+
+  if (clearCull) {
+    db.prepare('UPDATE sheds SET placement_date = ?, culled_date = NULL WHERE id = ?').run(placementDate, shedId);
+  } else {
+    db.prepare('UPDATE sheds SET placement_date = ? WHERE id = ?').run(placementDate, shedId);
+  }
+  const updated = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
+  res.json({ shed: getShedWithStats(updated, today) });
+});
+
+app.post('/api/sheds/:id/cull', requireAuth, requireRole('supervisor', 'owner'), (req, res) => {
+  const shedId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
+  if (!existing) return res.status(404).json({ error: 'Shed not found.' });
+
+  const clear = Boolean(req.body?.clear);
+  const culledDate = clear ? null : String(req.body?.culled_date || toLocalDateStr()).trim();
+  if (!clear && !/^\d{4}-\d{2}-\d{2}$/.test(culledDate)) {
+    return res.status(400).json({ error: 'Invalid culled date.' });
+  }
+  db.prepare('UPDATE sheds SET culled_date = ? WHERE id = ?').run(culledDate, shedId);
+  const updated = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
+  res.json({ shed: getShedWithStats(updated, toLocalDateStr()) });
 });
 
 // ================= DAILY LOGS =================
@@ -1334,12 +1375,34 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
   }
 
   const totalEggs = totalGood + totalBroken;
+  const { dailyRows: profitRows, latestEggRate, latestFeedRate } = buildDailyProfitData({
+    targetShedIds,
+    from,
+    to,
+  });
+  const profitByDate = new Map(profitRows.map((r) => [r.date, r]));
+
   const dailyTrend = Array.from(dailyMap.values())
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({
-      ...d,
-      lay_rate_pct: d.bird_count > 0 ? Number(((d.eggs_total / d.bird_count) * 100).toFixed(1)) : 0,
-    }));
+    .map((d) => {
+      const pr = profitByDate.get(d.date);
+      return {
+        ...d,
+        eggs_trays: Number((d.eggs_good / 30).toFixed(2)),
+        egg_rate_per_tray: pr?.effective_egg_rate ?? 0,
+        feed_rate_per_kg: pr?.effective_feed_rate ?? 0,
+        egg_revenue: pr?.egg_revenue ?? 0,
+        feed_cost: pr?.feed_cost ?? 0,
+        daily_profit: pr?.daily_profit ?? 0,
+        lay_rate_pct: d.bird_count > 0 ? Number(((d.eggs_total / d.bird_count) * 100).toFixed(1)) : 0,
+      };
+    });
+
+  const totalEggRevenue = Number(profitRows.reduce((s, r) => s + r.egg_revenue, 0).toFixed(2));
+  const totalFeedCost = Number(profitRows.reduce((s, r) => s + r.feed_cost, 0).toFixed(2));
+  const totalProfit = Number((totalEggRevenue - totalFeedCost).toFixed(2));
+  const totalEggTrays = Number((totalGood / 30).toFixed(2));
+  const avgProfitPerDay = profitRows.length > 0 ? Number((totalProfit / profitRows.length).toFixed(2)) : 0;
 
   const shedComparison = Array.from(shedStatsMap.values()).map((st) => {
     const birdDays = st.live_birds * st.days_logged;
@@ -1430,6 +1493,13 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
       totalEggs,
       goodEggs: totalGood,
       brokenEggs: totalBroken,
+      totalEggTrays,
+      totalEggRevenue,
+      totalFeedCost,
+      totalProfit,
+      avgProfitPerDay,
+      latestEggRatePerTray: latestEggRate,
+      latestFeedRatePerKg: latestFeedRate,
       brokenPct: totalEggs > 0 ? Number(((totalBroken / totalEggs) * 100).toFixed(2)) : 0,
       totalFeedKg: Number(totalFeed.toFixed(1)),
       totalMortality: totalMort,
@@ -1456,6 +1526,274 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
     shedComparison,
     feedByType,
   });
+});
+
+// ================= DAILY RATES & PROFIT ENGINE (OWNER) =================
+function buildDailyProfitData({ targetShedIds, from, to }) {
+  if (!targetShedIds || targetShedIds.length === 0) {
+    return { dailyRows: [], latestEggRate: 0, latestFeedRate: 0, ingredientRates: [] };
+  }
+  const ph = targetShedIds.map(() => '?').join(',');
+  const logs = db
+    .prepare(
+      `SELECT l.id, l.log_date, l.eggs_good, l.eggs_broken, l.feed_kg, l.mortality, l.culling
+       FROM daily_logs l
+       WHERE l.shed_id IN (${ph}) AND l.log_date >= ? AND l.log_date <= ?
+       ORDER BY l.log_date ASC`
+    )
+    .all(...targetShedIds, from, to);
+
+  const logIds = logs.map((l) => l.id);
+  const feedsByLog = new Map();
+  if (logIds.length > 0) {
+    const fRows = db
+      .prepare(
+        `SELECT f.log_id, f.feed_item_id, f.quantity_kg, i.name AS item_name
+         FROM daily_log_feeds f
+         JOIN feed_items i ON i.id = f.feed_item_id
+         WHERE f.log_id IN (${logIds.map(() => '?').join(',')})`
+      )
+      .all(...logIds);
+    for (const r of fRows) {
+      const arr = feedsByLog.get(r.log_id) || [];
+      arr.push(r);
+      feedsByLog.set(r.log_id, arr);
+    }
+  }
+
+  const allDailyRates = db
+    .prepare('SELECT rate_date, egg_rate_per_tray, feed_rate_per_kg, notes FROM daily_rates ORDER BY rate_date ASC')
+    .all();
+  const dailyRateExact = new Map(allDailyRates.map((r) => [r.rate_date, r]));
+
+  const allItemRates = db
+    .prepare('SELECT feed_item_id, rate_date, rate_per_kg FROM feed_item_rates ORDER BY rate_date ASC')
+    .all();
+  const itemRatesMap = new Map();
+  for (const ir of allItemRates) {
+    const arr = itemRatesMap.get(ir.feed_item_id) || [];
+    arr.push(ir);
+    itemRatesMap.set(ir.feed_item_id, arr);
+  }
+
+  const getDailyFallback = (date) => {
+    let best = null;
+    for (const r of allDailyRates) {
+      if (r.rate_date <= date) best = r;
+      else break;
+    }
+    return best || allDailyRates[0] || null;
+  };
+
+  const getItemRateForDate = (itemId, date) => {
+    const arr = itemRatesMap.get(itemId);
+    if (!arr || arr.length === 0) return null;
+    let best = null;
+    for (const r of arr) {
+      if (r.rate_date <= date) best = r;
+      else break;
+    }
+    return best ? Number(best.rate_per_kg) : null;
+  };
+
+  // Group logs by date
+  const byDate = new Map();
+  for (const l of logs) {
+    const d = byDate.get(l.log_date) || {
+      date: l.log_date,
+      shed_count: 0,
+      eggs_good: 0,
+      eggs_broken: 0,
+      feed_kg: 0,
+      mortality: 0,
+      culling: 0,
+      feeds: new Map(), // item_name -> { feed_item_id, item_name, quantity_kg }
+    };
+    d.shed_count += 1;
+    d.eggs_good += l.eggs_good;
+    d.eggs_broken += l.eggs_broken;
+    d.feed_kg += l.feed_kg;
+    d.mortality += l.mortality;
+    d.culling += l.culling ?? 0;
+
+    const logFeeds = feedsByLog.get(l.id) || [];
+    for (const f of logFeeds) {
+      const prev = d.feeds.get(f.feed_item_id) || {
+        feed_item_id: f.feed_item_id,
+        item_name: f.item_name,
+        quantity_kg: 0,
+      };
+      prev.quantity_kg += f.quantity_kg;
+      d.feeds.set(f.feed_item_id, prev);
+    }
+    byDate.set(l.log_date, d);
+  }
+
+  const dailyRows = Array.from(byDate.values())
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((d) => {
+      const exact = dailyRateExact.get(d.date) || null;
+      const fallback = getDailyFallback(d.date);
+      const effectiveEggRate = exact && exact.egg_rate_per_tray > 0
+        ? Number(exact.egg_rate_per_tray)
+        : Number(fallback?.egg_rate_per_tray ?? 0);
+      const effectiveFeedRate = exact && exact.feed_rate_per_kg > 0
+        ? Number(exact.feed_rate_per_kg)
+        : Number(fallback?.feed_rate_per_kg ?? 0);
+
+      const feedList = Array.from(d.feeds.values()).map((f) => ({
+        ...f,
+        quantity_kg: Number(f.quantity_kg.toFixed(1)),
+      }));
+
+      // If owner explicitly saved a day-level feed_rate_per_kg > 0, use it for that day;
+      // otherwise compute exact ingredient cost (item rate if set, else fallback feed_rate_per_kg)
+      let feedCost = 0;
+      let costSource = 'fallback';
+      if (exact && exact.feed_rate_per_kg > 0) {
+        feedCost = d.feed_kg * Number(exact.feed_rate_per_kg);
+        costSource = 'daily_override';
+      } else if (feedList.length > 0) {
+        let usedItemRate = false;
+        let sum = 0;
+        let accountedKg = 0;
+        for (const f of feedList) {
+          const itemRate = getItemRateForDate(f.feed_item_id, d.date);
+          if (itemRate != null && itemRate > 0) {
+            sum += f.quantity_kg * itemRate;
+            usedItemRate = true;
+          } else {
+            sum += f.quantity_kg * effectiveFeedRate;
+          }
+          accountedKg += f.quantity_kg;
+        }
+        if (d.feed_kg > accountedKg + 0.01) {
+          sum += (d.feed_kg - accountedKg) * effectiveFeedRate;
+        }
+        feedCost = sum;
+        costSource = usedItemRate ? 'ingredients' : 'fallback';
+      } else {
+        feedCost = d.feed_kg * effectiveFeedRate;
+      }
+
+      const eggsTrays = Number((d.eggs_good / 30).toFixed(2));
+      const totalTrays = Number(((d.eggs_good + d.eggs_broken) / 30).toFixed(2));
+      const eggRevenue = Number((eggsTrays * effectiveEggRate).toFixed(2));
+      feedCost = Number(feedCost.toFixed(2));
+      const dailyProfit = Number((eggRevenue - feedCost).toFixed(2));
+      const impliedFeedRate = d.feed_kg > 0 ? Number((feedCost / d.feed_kg).toFixed(2)) : effectiveFeedRate;
+
+      return {
+        date: d.date,
+        shed_count: d.shed_count,
+        eggs_good: d.eggs_good,
+        eggs_broken: d.eggs_broken,
+        eggs_trays: eggsTrays,
+        total_trays: totalTrays,
+        feed_kg: Number(d.feed_kg.toFixed(1)),
+        mortality: d.mortality,
+        culling: d.culling,
+        feeds: feedList,
+        saved_egg_rate: exact ? Number(exact.egg_rate_per_tray) : null,
+        saved_feed_rate: exact ? Number(exact.feed_rate_per_kg) : null,
+        notes: exact?.notes || '',
+        effective_egg_rate: effectiveEggRate,
+        effective_feed_rate: impliedFeedRate,
+        cost_source: costSource,
+        egg_revenue: eggRevenue,
+        feed_cost: feedCost,
+        daily_profit: dailyProfit,
+      };
+    });
+
+  const lastDaily = allDailyRates[allDailyRates.length - 1] || null;
+  const activeItems = db
+    .prepare(
+      `SELECT i.id, i.name, c.name AS category_name
+       FROM feed_items i
+       JOIN feed_categories c ON c.id = i.category_id
+       WHERE i.active = 1
+       ORDER BY c.sort_order ASC, i.name ASC`
+    )
+    .all();
+  const ingredientRates = activeItems.map((it) => {
+    const arr = itemRatesMap.get(it.id) || [];
+    const latest = arr[arr.length - 1] || null;
+    return {
+      feed_item_id: it.id,
+      item_name: it.name,
+      category_name: it.category_name,
+      rate_per_kg: latest ? Number(latest.rate_per_kg) : 0,
+      rate_date: latest ? latest.rate_date : null,
+    };
+  });
+
+  return {
+    dailyRows,
+    latestEggRate: Number(lastDaily?.egg_rate_per_tray ?? 0),
+    latestFeedRate: Number(lastDaily?.feed_rate_per_kg ?? 0),
+    ingredientRates,
+  };
+}
+
+app.get('/api/daily-rates', requireAuth, requireRole('owner'), (req, res) => {
+  const today = toLocalDateStr();
+  const to = String(req.query.to || today);
+  const from = String(req.query.from || addDays(to, -29));
+  const shedId = req.query.shedId && req.query.shedId !== 'all' ? Number(req.query.shedId) : null;
+  const allSheds = db.prepare("SELECT id FROM sheds WHERE status != 'archived'").all();
+  const targetShedIds = shedId ? allSheds.filter((s) => s.id === shedId).map((s) => s.id) : allSheds.map((s) => s.id);
+  const result = buildDailyProfitData({ targetShedIds, from, to });
+  res.json({ range: { from, to, shedId: shedId || 'all' }, ...result });
+});
+
+app.put('/api/daily-rates/:date', requireAuth, requireRole('owner'), (req, res) => {
+  const rateDate = String(req.params.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rateDate)) {
+    return res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+  }
+  const eggRate = Math.max(0, Number(req.body?.egg_rate_per_tray ?? 0));
+  const feedRate = Math.max(0, Number(req.body?.feed_rate_per_kg ?? 0));
+  const notes = String(req.body?.notes || '').trim();
+  if (Number.isNaN(eggRate) || Number.isNaN(feedRate)) {
+    return res.status(400).json({ error: 'Enter valid numeric rates.' });
+  }
+
+  db.prepare(
+    `INSERT INTO daily_rates (rate_date, egg_rate_per_tray, feed_rate_per_kg, notes, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(rate_date) DO UPDATE SET
+       egg_rate_per_tray = excluded.egg_rate_per_tray,
+       feed_rate_per_kg = excluded.feed_rate_per_kg,
+       notes = excluded.notes,
+       updated_by = excluded.updated_by,
+       updated_at = datetime('now')`
+  ).run(rateDate, eggRate, feedRate, notes, req.user.id);
+
+  res.json({ ok: true, rate_date: rateDate, egg_rate_per_tray: eggRate, feed_rate_per_kg: feedRate, notes });
+});
+
+app.put('/api/feed-item-rates', requireAuth, requireRole('owner'), (req, res) => {
+  const feedItemId = Number(req.body?.feed_item_id);
+  const ratePerKg = Math.max(0, Number(req.body?.rate_per_kg ?? 0));
+  const rateDate = String(req.body?.rate_date || toLocalDateStr()).trim();
+  if (!feedItemId || !db.prepare('SELECT id FROM feed_items WHERE id = ?').get(feedItemId)) {
+    return res.status(400).json({ error: 'Select a valid feed ingredient.' });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rateDate) || Number.isNaN(ratePerKg)) {
+    return res.status(400).json({ error: 'Enter a valid date and rate per kg.' });
+  }
+
+  db.prepare(
+    `INSERT INTO feed_item_rates (feed_item_id, rate_date, rate_per_kg, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(feed_item_id, rate_date) DO UPDATE SET
+       rate_per_kg = excluded.rate_per_kg,
+       updated_by = excluded.updated_by,
+       updated_at = datetime('now')`
+  ).run(feedItemId, rateDate, ratePerKg, req.user.id);
+
+  res.json({ ok: true, feed_item_id: feedItemId, rate_date: rateDate, rate_per_kg: ratePerKg });
 });
 
 // ================= EGG STOCK =================
@@ -2056,6 +2394,8 @@ app.get('/api/backup.json', requireAuth, requireRole('owner'), (_req, res) => {
     feed_categories: db.prepare('SELECT * FROM feed_categories').all(),
     feed_items: db.prepare('SELECT * FROM feed_items').all(),
     daily_log_feeds: db.prepare('SELECT * FROM daily_log_feeds').all(),
+    daily_rates: db.prepare('SELECT * FROM daily_rates ORDER BY rate_date ASC').all(),
+    feed_item_rates: db.prepare('SELECT * FROM feed_item_rates ORDER BY rate_date ASC').all(),
     photos: db
       .prepare('SELECT id, entity_type, entity_id, photo_kind, original_name, mime_type, size_bytes, caption, uploaded_by, created_at FROM photos ORDER BY id ASC')
       .all(),
@@ -2065,29 +2405,18 @@ app.get('/api/backup.json', requireAuth, requireRole('owner'), (_req, res) => {
   res.send(JSON.stringify(backup, null, 2));
 });
 
-// ================= USERS (HIERARCHICAL: OWNER -> SUPERVISOR -> WORKER) =================
-app.get('/api/users', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
-  const users =
-    req.user.role === 'owner'
-      ? db
-          .prepare(
-            `SELECT u.id, u.name, u.email, u.role, u.phone, u.active, u.supervisor_id,
-                    u.must_change_password, u.created_at, sup.name AS supervisor_name
-             FROM users u
-             LEFT JOIN users sup ON sup.id = u.supervisor_id
-             ORDER BY CASE u.role WHEN 'owner' THEN 0 WHEN 'supervisor' THEN 1 ELSE 2 END, u.name ASC`
-          )
-          .all()
-      : db
-          .prepare(
-            `SELECT u.id, u.name, u.email, u.role, u.phone, u.active, u.supervisor_id,
-                    u.must_change_password, u.created_at, sup.name AS supervisor_name
-             FROM users u
-             LEFT JOIN users sup ON sup.id = u.supervisor_id
-             WHERE u.role = 'worker' AND u.supervisor_id = ?
-             ORDER BY u.name ASC`
-          )
-          .all(req.user.id);
+// ================= USERS (2 ROLES: OWNER & SUPERVISOR) =================
+app.get('/api/users', requireAuth, requireRole('owner'), (req, res) => {
+  const users = db
+    .prepare(
+      `SELECT u.id, u.name, u.email, u.role, u.phone, u.active, u.supervisor_id,
+              u.must_change_password, u.created_at, sup.name AS supervisor_name
+       FROM users u
+       LEFT JOIN users sup ON sup.id = u.supervisor_id
+       WHERE u.role IN ('owner', 'supervisor')
+       ORDER BY CASE u.role WHEN 'owner' THEN 0 ELSE 1 END, u.name ASC`
+    )
+    .all();
 
   const assignments = db.prepare('SELECT shed_id, user_id FROM shed_assignments').all();
   const shedsByUser = new Map();
@@ -2106,15 +2435,15 @@ app.get('/api/users', requireAuth, requireRole('owner', 'supervisor'), (req, res
   });
 });
 
-app.post('/api/users', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
-  const isOwner = req.user.role === 'owner';
+app.post('/api/users', requireAuth, requireRole('owner'), (req, res) => {
+  const isOwner = true;
   const name = String(req.body?.name || '').trim();
   const phone = String(req.body?.phone || '').trim();
   const rawEmail = String(req.body?.email || '').trim().toLowerCase();
   const email = rawEmail || (phone ? `${phone.replace(/\D/g, '')}@farm.local` : '');
   const requestedPassword = String(req.body?.password || '').trim();
   const password = requestedPassword || generateTempPassword();
-  const role = isOwner ? String(req.body?.role || 'worker').trim() : 'worker';
+  const role = req.body?.role === 'owner' ? 'owner' : 'supervisor';
   const mustChangePassword = req.body?.must_change_password === false ? 0 : 1;
 
   if (!name || !email) {
@@ -2123,8 +2452,8 @@ app.post('/api/users', requireAuth, requireRole('owner', 'supervisor'), (req, re
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
-  if (!['worker', 'supervisor', 'owner'].includes(role)) {
-    return res.status(400).json({ error: 'Invalid role.' });
+  if (!['supervisor', 'owner'].includes(role)) {
+    return res.status(400).json({ error: 'Only Supervisor or Owner accounts are supported.' });
   }
 
   // Supervisors can only assign sheds they oversee
@@ -2178,23 +2507,15 @@ app.post('/api/users', requireAuth, requireRole('owner', 'supervisor'), (req, re
   });
 });
 
-app.put('/api/users/:id', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
-  const isOwner = req.user.role === 'owner';
+app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const isOwner = true;
   const userId = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!existing) return res.status(404).json({ error: 'User not found.' });
 
-  // Hierarchy guard: supervisors can only edit/deactivate/reset their own workers
-  if (!isOwner && (existing.role !== 'worker' || existing.supervisor_id !== req.user.id)) {
-    return res.status(403).json({ error: 'You can only manage workers assigned under you.' });
-  }
-
   const name = req.body?.name != null ? String(req.body.name).trim() : existing.name;
   const email = req.body?.email != null ? String(req.body.email).trim().toLowerCase() : existing.email;
-  const role =
-    isOwner && ['worker', 'supervisor', 'owner'].includes(req.body?.role)
-      ? req.body.role
-      : existing.role;
+  const role = ['supervisor', 'owner'].includes(req.body?.role) ? req.body.role : existing.role;
   const phone = req.body?.phone != null ? String(req.body.phone).trim() : existing.phone;
   const active = req.body?.active != null ? (req.body.active ? 1 : 0) : existing.active;
   const supervisorId =

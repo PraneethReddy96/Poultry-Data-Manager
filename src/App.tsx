@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import type { User } from './types';
 import { LoginPage } from './pages/LoginPage';
-import { WorkerDashboard } from './pages/WorkerDashboard';
 import { SupervisorDashboard } from './pages/SupervisorDashboard';
 import { OwnerDashboard } from './pages/OwnerDashboard';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
@@ -51,10 +50,6 @@ export default function App() {
         />
       </div>
     );
-  }
-
-  if (user.role === 'worker') {
-    return <WorkerDashboard user={user} onLogout={handleLogout} />;
   }
 
   if (user.role === 'supervisor') {

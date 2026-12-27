@@ -22,8 +22,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   const demoAccounts = [
     { role: t('owner'), desc: t('roleOwnerDesc'), email: 'owner@farm.local', pass: 'owner123' },
     { role: t('supervisor'), desc: t('roleSupervisorDesc'), email: 'supervisor@farm.local', pass: 'supervisor123' },
-    { role: `${t('worker')} (SH-01, SH-02)`, desc: t('roleWorkerDesc'), email: 'worker1@farm.local', pass: 'worker123' },
-    { role: `${t('worker')} (SH-03, SH-04)`, desc: t('roleWorkerDesc'), email: 'worker2@farm.local', pass: 'worker123' },
   ];
 
   const handleSubmit = async (e: FormEvent) => {

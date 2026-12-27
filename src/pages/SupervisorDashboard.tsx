@@ -1,31 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  CheckSquare,
-  History,
-  ClipboardPlus,
-  Syringe,
-  Pencil,
-  AlertCircle,
-  Users,
-  Truck,
-} from 'lucide-react';
+import { ClipboardPlus, Truck, History, Pencil, AlertCircle, CalendarClock } from 'lucide-react';
 import { api } from '../api';
-import type {
-  DailyLog,
-  FeedCategory,
-  FeedStockResponse,
-  Shed,
-  TodayBoardItem,
-  User,
-  VaccineSchedule,
-} from '../types';
+import type { DailyLog, FeedCategory, FeedStockResponse, Shed, User } from '../types';
 import { Layout, type NavItem } from '../components/Layout';
-import { DailyLogForm } from '../components/DailyLogForm';
-import { LogStatusBadge, VaccineStatusBadge } from '../components/StatusBadge';
+import { SupervisorEntryForm } from '../components/SupervisorEntryForm';
+import { FeedLoadForm } from '../components/FeedLoadForm';
+import { LogStatusBadge } from '../components/StatusBadge';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { UsersTab } from '../components/owner/UsersTab';
-import { FeedStockTab } from '../components/owner/FeedStockTab';
-import { fmtNum, formatShortDate, todayLocal } from '../utils/format';
+import { fmtNum, formatShortDate } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SupervisorDashboardProps {
@@ -34,128 +16,83 @@ interface SupervisorDashboardProps {
 }
 
 export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps) {
-  const { t, tBirdType, tVaccineMethod } = useI18n();
-  const [activeTab, setActiveTab] = useState('today');
-  const [boardDate, setBoardDate] = useState(todayLocal());
-  const [board, setBoard] = useState<TodayBoardItem[]>([]);
+  const { t, tFeedType } = useI18n();
+  const [activeTab, setActiveTab] = useState('entry');
   const [sheds, setSheds] = useState<Shed[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
-  const [vaccines, setVaccines] = useState<VaccineSchedule[]>([]);
   const [feedCatalog, setFeedCatalog] = useState<FeedCategory[]>([]);
   const [feedStock, setFeedStock] = useState<FeedStockResponse | null>(null);
-  const [workers, setWorkers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Edit/Add state
   const [editingLog, setEditingLog] = useState<DailyLog | null>(null);
-  const [quickShedId, setQuickShedId] = useState<number | undefined>(undefined);
+  const [selectedShedId, setSelectedShedId] = useState<number | undefined>(undefined);
 
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [boardRes, shedRes, logRes, vacRes, catRes, feedRes, userRes] = await Promise.all([
-        api.getTodayStatus(boardDate),
+      const [shedRes, logRes, catRes, stockRes] = await Promise.all([
         api.getSheds(),
         api.getLogs({ limit: 150 }),
-        api.getVaccines(),
         api.getFeedCatalog(),
         api.getFeedStock(),
-        api.getUsers(),
       ]);
-      setBoard(boardRes.items);
       setSheds(shedRes.sheds);
       setLogs(logRes.logs);
-      setVaccines(vacRes.vaccines);
       setFeedCatalog(catRes.categories);
-      setFeedStock(feedRes);
-      setWorkers(userRes.users);
+      setFeedStock(stockRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('loading'));
     } finally {
       setLoading(false);
     }
-  }, [boardDate, t]);
+  }, [t]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  const missingCount = board.filter((b) => b.state === 'missing').length;
-  const overdueVaccines = vaccines.filter((v) => v.computed_status === 'overdue').length;
+  const missingCount = sheds.filter((s) => s.status === 'active' && !s.today_log).length;
 
   const navItems: NavItem[] = [
     {
-      id: 'today',
-      label: t('supNavToday'),
-      icon: <CheckSquare className="h-4 w-4" />,
+      id: 'entry',
+      label: t('supNavEntry'),
+      icon: <ClipboardPlus className="h-4 w-4" />,
       badge: missingCount,
     },
     {
-      id: 'logs',
-      label: t('allLogs'),
+      id: 'feed',
+      label: t('feedInventoryNav'),
+      icon: <Truck className="h-4 w-4" />,
+    },
+    {
+      id: 'history',
+      label: t('shedHistoryNav'),
       icon: <History className="h-4 w-4" />,
-    },
-    { id: 'entry', label: t('supNavEntry'), icon: <ClipboardPlus className="h-4 w-4" /> },
-    { id: 'feed-load', label: t('feedLoadNav'), icon: <Truck className="h-4 w-4" /> },
-    {
-      id: 'vaccines',
-      label: t('supNavVaccines'),
-      icon: <Syringe className="h-4 w-4" />,
-      badge: overdueVaccines,
-    },
-    {
-      id: 'workers',
-      label: t('myWorkersNav'),
-      icon: <Users className="h-4 w-4" />,
     },
   ];
 
-  const handleMarkVaccineDone = async (id: number) => {
-    try {
-      await api.completeVaccine(id);
-      loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('logSaveFailed'));
-    }
-  };
-
-  const totalsToday = board.reduce(
-    (acc, item) => {
-      if (item.log) {
-        acc.eggs += item.log.eggs_good + item.log.eggs_broken;
-        acc.feed += item.log.feed_kg;
-        acc.mortality += item.log.mortality;
-      }
-      return acc;
-    },
-    { eggs: 0, feed: 0, mortality: 0 }
-  );
+  const shedById = new Map(sheds.map((s) => [s.id, s]));
 
   return (
     <Layout
       user={user}
       title={
-        activeTab === 'today'
-          ? t('supTitleToday')
-          : activeTab === 'logs'
-          ? t('allLogs')
-          : activeTab === 'entry'
+        activeTab === 'entry'
           ? editingLog
             ? t('supTitleEditEntry')
-            : t('supTitleNewEntry')
-          : activeTab === 'feed-load'
-          ? t('feedLoadTitle')
-          : activeTab === 'workers'
-          ? t('myWorkersTitle')
-          : t('supTitleVaccines')
+            : t('supSimpleEntryTitle')
+          : activeTab === 'feed'
+          ? t('feedInventoryTitle')
+          : t('shedHistoryNav')
       }
       subtitle={
-        activeTab === 'workers'
-          ? t('myWorkersSub')
-          : activeTab === 'feed-load'
+        activeTab === 'feed'
           ? t('feedLoadSubtitle')
-          : t('supSubtitle')
+          : activeTab === 'history'
+          ? t('shedHistorySub')
+          : t('supSimpleEntrySub')
       }
       navItems={navItems}
       activeTab={activeTab}
@@ -163,7 +100,6 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
         setActiveTab(id);
         if (id !== 'entry') {
           setEditingLog(null);
-          setQuickShedId(undefined);
         }
       }}
       onLogout={onLogout}
@@ -179,338 +115,189 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           {t('loadingFarmBoard')}
         </div>
-      ) : activeTab === 'today' ? (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <div className="text-xs text-slate-500">{t('missingLogs')}</div>
-                <div
-                  className={`mt-1 text-xl font-semibold tabular-nums ${
-                    missingCount > 0 ? 'text-rose-700' : 'text-emerald-700'
-                  }`}
-                >
-                  {missingCount} / {board.length}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <div className="text-xs text-slate-500">{t('eggsLogged')}</div>
-                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                  {fmtNum(totalsToday.eggs)}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <div className="text-xs text-slate-500">{t('feedLogged')}</div>
-                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                  {fmtNum(totalsToday.feed, 1)} {t('kg')}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <div className="text-xs text-slate-500">{t('mortalityShort')}</div>
-                <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                  {fmtNum(totalsToday.mortality)}
-                </div>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">{t('boardDate')}</label>
-              <input
-                type="date"
-                value={boardDate}
-                onChange={(e) => setBoardDate(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {board.map((item) => (
-              <div key={item.shed_id} className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="flex items-start justify-between gap-3">
+      ) : activeTab === 'entry' ? (
+        <div className="space-y-6">
+          {/* Quick Shed Cards with Auto-Counted Bird Age */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {sheds.map((shed) => (
+              <button
+                key={shed.id}
+                type="button"
+                onClick={() => {
+                  if (!editingLog) setSelectedShedId(shed.id);
+                }}
+                className={`rounded-xl border bg-white p-4 text-left transition-colors ${
+                  selectedShedId === shed.id && !editingLog
+                    ? 'border-emerald-500 ring-1 ring-emerald-500/20'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {item.code} · {tBirdType(item.bird_type)}
+                      {shed.code}
                     </div>
-                    <h3 className="text-base font-semibold text-slate-900">{item.name}</h3>
-                    {item.log?.submitted_by_name && (
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {t('worker')}: {item.log.submitted_by_name}
-                      </div>
-                    )}
+                    <div className="text-sm font-semibold text-slate-900">{shed.name}</div>
                   </div>
-                  <LogStatusBadge status={item.log ? 'approved' : 'missing'} />
+                  <LogStatusBadge status={shed.today_log ? 'approved' : 'missing'} />
                 </div>
-
-                {item.due_vaccines.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    <Syringe className="mr-1 inline h-3.5 w-3.5 text-amber-700" />
-                    {t('duePrefix')}{' '}
-                    {item.due_vaccines
-                      .map((v) => `${v.vaccine_name} (${formatShortDate(v.due_date)})`)
-                      .join(', ')}
-                  </div>
-                )}
-
-                {item.log ? (
-                  <div className="mt-4 space-y-3">
-                    <div className="grid grid-cols-4 gap-2 rounded-lg bg-slate-50 p-3 text-center">
-                      <div>
-                        <div className="text-[11px] text-slate-500">{t('feedShort')}</div>
-                        <div className="text-sm font-semibold tabular-nums text-slate-900">
-                          {fmtNum(item.log.feed_kg, 1)} {t('kg')}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">{t('goodEggsShort')}</div>
-                        <div className="text-sm font-semibold tabular-nums text-slate-900">
-                          {fmtNum(item.log.eggs_good)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">{t('brokenEggsShort')}</div>
-                        <div className="text-sm font-semibold tabular-nums text-slate-700">
-                          {fmtNum(item.log.eggs_broken)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">{t('mortalityShort')}</div>
-                        <div className="text-sm font-semibold tabular-nums text-slate-900">
-                          {fmtNum(item.log.mortality)}
-                        </div>
-                      </div>
-                    </div>
-
-                    {item.log.vaccine_done === 1 && (
-                      <div className="text-xs text-emerald-700">
-                        {t('vaccineLogged')} <strong>{item.log.vaccine_name}</strong> (
-                        {tVaccineMethod(item.log.vaccine_method)})
-                      </div>
-                    )}
-                    {item.log.notes && (
-                      <div className="text-xs text-slate-600">
-                        {t('notePrefix')} {item.log.notes}
-                      </div>
-                    )}
-                    {item.log.photos && item.log.photos.length > 0 && (
-                      <div className="flex items-center gap-2 text-xs text-slate-600">
-                        <span>{t('photosLabel')}:</span>
-                        <PhotoBadgeButton
-                          photos={item.log.photos}
-                          title={`${item.code} (${formatShortDate(boardDate)})`}
-                          onDelete={async (photoId) => {
-                            try {
-                              await api.deletePhoto(photoId);
-                              loadAll();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : t('photoUploadFailed'));
-                            }
-                          }}
-                        />
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingLog(item.log);
-                          setActiveTab('entry');
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <Pencil className="h-3.5 w-3.5" /> {t('edit')}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-3">
-                    <span className="text-xs text-slate-500">
-                      {t('noUploadForDate', { date: formatShortDate(boardDate) })}
+                <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-600">
+                  <CalendarClock className="h-3.5 w-3.5 text-emerald-700" />
+                  <span className="tabular-nums">
+                    {shed.age_weeks} {t('weeksShort')} ({shed.age_days} {t('daysShort')})
+                  </span>
+                  {shed.is_culled && (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                      {t('culledBadge')}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingLog(null);
-                        setQuickShedId(item.shed_id);
-                        setActiveTab('entry');
-                      }}
-                      className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-emerald-700 shadow-xs ring-1 ring-slate-200 hover:bg-emerald-50"
-                    >
-                      {t('logNow')}
-                    </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              </button>
             ))}
           </div>
-        </div>
-      ) : activeTab === 'logs' ? (
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">{t('date')}</th>
-                  <th className="px-4 py-3">{t('shed')}</th>
-                  <th className="px-4 py-3">{t('submittedBy')}</th>
-                  <th className="px-4 py-3 text-right">{t('feedShort')}</th>
-                  <th className="px-4 py-3 text-right">{t('eggsGB')}</th>
-                  <th className="px-4 py-3 text-right">{t('mortalityShort')}</th>
-                  <th className="px-4 py-3">{t('vaccine')}</th>
-                  <th className="px-4 py-3">{t('photosLabel')}</th>
-                  <th className="px-4 py-3 text-right">{t('action')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
-                      {t('noLogsYet')}
-                    </td>
-                  </tr>
-                ) : (
-                  logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
-                        {formatShortDate(log.log_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                        {log.submitted_by_name || t('none')}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                        {fmtNum(log.feed_kg, 1)} {t('kg')}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                        {fmtNum(log.eggs_good)} <span className="text-slate-400">/ {log.eggs_broken}</span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                        {fmtNum(log.mortality)}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {log.vaccine_done ? log.vaccine_name : t('none')}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <PhotoBadgeButton
-                          photos={log.photos}
-                          title={`${log.shed_code} (${formatShortDate(log.log_date)})`}
-                          onDelete={async (photoId) => {
-                            try {
-                              await api.deletePhoto(photoId);
-                              loadAll();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : t('photoUploadFailed'));
-                            }
-                          }}
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingLog(log);
-                            setActiveTab('entry');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" /> {t('edit')}
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <SupervisorEntryForm
+              sheds={sheds}
+              feedCatalog={feedCatalog}
+              initialShedId={selectedShedId}
+              editingLog={editingLog}
+              onSaved={() => {
+                setEditingLog(null);
+                loadAll();
+              }}
+              onShedUpdated={loadAll}
+              onCancel={editingLog ? () => setEditingLog(null) : undefined}
+            />
           </div>
         </div>
-      ) : activeTab === 'entry' ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <DailyLogForm
-            sheds={sheds}
-            feedCatalog={feedCatalog}
-            initialShedId={quickShedId}
-            initialDate={boardDate}
-            editingLog={editingLog}
-            vaccines={vaccines}
-            isReviewer
-            onSaved={() => {
-              setEditingLog(null);
-              setQuickShedId(undefined);
-              loadAll();
-              setActiveTab('today');
-            }}
-            onCancel={() => {
-              setEditingLog(null);
-              setActiveTab('today');
-            }}
-          />
+      ) : activeTab === 'feed' ? (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <h2 className="mb-1 text-base font-semibold text-slate-900">{t('feedInventoryTitle')}</h2>
+            <p className="mb-4 text-xs text-slate-500">{t('feedLoadSubtitle')}</p>
+            <FeedLoadForm feedCatalog={feedCatalog} isManager={false} onSaved={loadAll} />
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-5 py-3.5">
+              <h3 className="text-sm font-semibold text-slate-900">{t('recentFeedLoads')}</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">{t('date')}</th>
+                    <th className="px-4 py-3">{t('feedItemLabel')}</th>
+                    <th className="px-4 py-3 text-right">{t('quantityKg')}</th>
+                    <th className="px-4 py-3">{t('supplierOrVehicle')}</th>
+                    <th className="px-4 py-3">{t('photosLabel')}</th>
+                    <th className="px-4 py-3">{t('notes')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(feedStock?.transactions || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        {t('noFeedLoadsYet')}
+                      </td>
+                    </tr>
+                  ) : (
+                    (feedStock?.transactions || []).map((tx) => (
+                      <tr key={tx.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                          {formatShortDate(tx.txn_date)}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {tFeedType(tx.item_name || tx.feed_type)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-emerald-700">
+                          +{fmtNum(tx.quantity_kg, 1)} {t('kg')}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">{tx.supplier || t('none')}</td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <PhotoBadgeButton
+                            photos={tx.photos}
+                            title={`${tFeedType(tx.item_name || tx.feed_type)} (${formatShortDate(tx.txn_date)})`}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">{tx.notes || t('none')}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-      ) : activeTab === 'feed-load' ? (
-        <FeedStockTab
-          data={feedStock}
-          feedCatalog={feedCatalog}
-          canDelete={false}
-          onRefresh={loadAll}
-          onError={setError}
-        />
-      ) : activeTab === 'workers' ? (
-        <UsersTab
-          users={workers}
-          sheds={sheds}
-          currentUserId={user.id}
-          currentUserRole="supervisor"
-          onRefresh={loadAll}
-          onError={setError}
-        />
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">{t('dueDate')}</th>
-                  <th className="px-4 py-3">{t('shed')}</th>
-                  <th className="px-4 py-3">{t('vaccine')}</th>
-                  <th className="px-4 py-3">{t('methodAndDose')}</th>
-                  <th className="px-4 py-3">{t('status')}</th>
+                  <th className="px-4 py-3">{t('date')}</th>
+                  <th className="px-4 py-3">{t('shedNo')}</th>
+                  <th className="px-4 py-3">{t('birdsAgeAuto')}</th>
+                  <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
+                  <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
+                  <th className="px-4 py-3">{t('feedIngredientsUsage')}</th>
                   <th className="px-4 py-3 text-right">{t('action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {vaccines.map((v) => (
-                  <tr key={v.id} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
-                      {formatShortDate(v.due_date)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">{v.shed_code}</td>
-                    <td className="px-4 py-3 font-medium text-slate-900">{v.vaccine_name}</td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {tVaccineMethod(v.method)}
-                      {v.dose ? ` · ${v.dose}` : ''}
-                    </td>
-                    <td className="px-4 py-3">
-                      <VaccineStatusBadge status={v.computed_status} />
-                      {v.completed_date && (
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          {t('doneDate', { date: formatShortDate(v.completed_date) })}
-                        </div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {v.status === 'scheduled' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleMarkVaccineDone(v.id)}
-                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
-                        >
-                          {t('markDone')}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">{v.completed_by_name || t('none')}</span>
-                      )}
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                      {t('noLogsYet')}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  logs.map((log) => {
+                    const shed = shedById.get(log.shed_id);
+                    const totalTrays = (log.eggs_good + log.eggs_broken) / 30;
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                          {formatShortDate(log.log_date)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 tabular-nums">
+                          {shed ? `${shed.age_weeks} ${t('weeksShort')}` : '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                          {fmtNum(totalTrays, 1)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                          {fmtNum(log.eggs_broken)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                          {fmtNum(log.feed_kg, 1)}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {(log.feeds || []).length > 0
+                            ? (log.feeds || [])
+                                .map((f) => `${tFeedType(f.item_name)}: ${f.quantity_kg} kg`)
+                                .join(', ')
+                            : tFeedType(log.feed_type)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingLog(log);
+                              setActiveTab('entry');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>

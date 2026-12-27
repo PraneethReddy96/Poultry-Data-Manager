@@ -16,6 +16,7 @@ import { api } from '../api';
 import type {
   AnalyticsResponse,
   DailyLog,
+  DailyRatesResponse,
   EggStockResponse,
   FeedCategory,
   FeedStockResponse,
@@ -27,6 +28,7 @@ import type {
 } from '../types';
 import { Layout, type NavItem } from '../components/Layout';
 import { AnalyticsTab } from '../components/owner/AnalyticsTab';
+import { DailyRatesProfitTab } from '../components/owner/DailyRatesProfitTab';
 import { VaccinesTab } from '../components/owner/VaccinesTab';
 import { ShedsTab } from '../components/owner/ShedsTab';
 import { UsersTab } from '../components/owner/UsersTab';
@@ -51,6 +53,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [shedFilter, setShedFilter] = useState('all');
 
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [dailyRates, setDailyRates] = useState<DailyRatesResponse | null>(null);
   const [sheds, setSheds] = useState<Shed[]>([]);
   const [vaccines, setVaccines] = useState<VaccineSchedule[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
@@ -68,10 +71,11 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [shedRes, analyticsRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
+      const [shedRes, analyticsRes, ratesRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
         await Promise.all([
           api.getSheds(true),
           api.getAnalytics({ from, to, shedId: shedFilter }),
+          api.getDailyRates({ from, to, shedId: shedFilter }),
           api.getVaccines(),
           api.getLogs({
             from,
@@ -88,6 +92,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
         ]);
       setSheds(shedRes.sheds);
       setAnalytics(analyticsRes);
+      setDailyRates(ratesRes);
       setVaccines(vacRes.vaccines);
       setLogs(logRes.logs);
       setUsers(userRes.users);
@@ -113,8 +118,15 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
 
   const navItems: NavItem[] = [
     { id: 'analytics', label: t('ownerNavAnalytics'), icon: <BarChart3 className="h-4 w-4" /> },
-    { id: 'egg-stock', label: t('ownerNavEggStock'), icon: <Egg className="h-4 w-4" /> },
+    { id: 'rates', label: t('dailyRatesNav'), icon: <IndianRupee className="h-4 w-4" /> },
     { id: 'feed-stock', label: t('ownerNavFeedStock'), icon: <Package className="h-4 w-4" /> },
+    {
+      id: 'logs',
+      label: t('ownerNavLogs'),
+      icon: <FileSpreadsheet className="h-4 w-4" />,
+    },
+    { id: 'sheds', label: t('ownerNavSheds', { count: activeSheds.length }), icon: <Warehouse className="h-4 w-4" /> },
+    { id: 'egg-stock', label: t('ownerNavEggStock'), icon: <Egg className="h-4 w-4" /> },
     { id: 'sales', label: t('ownerNavSales'), icon: <IndianRupee className="h-4 w-4" /> },
     {
       id: 'vaccines',
@@ -123,17 +135,12 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       badge: overdueVaccines,
     },
     { id: 'medicines', label: t('ownerNavMedicine'), icon: <Pill className="h-4 w-4" /> },
-    { id: 'sheds', label: t('ownerNavSheds', { count: activeSheds.length }), icon: <Warehouse className="h-4 w-4" /> },
-    {
-      id: 'logs',
-      label: t('ownerNavLogs'),
-      icon: <FileSpreadsheet className="h-4 w-4" />,
-    },
-    { id: 'users', label: t('ownerNavUsers'), icon: <Users className="h-4 w-4" /> },
+    { id: 'users', label: t('ownerNavUsersTwoRole'), icon: <Users className="h-4 w-4" /> },
   ];
 
   const titles: Record<string, { t: string; s: string }> = {
     analytics: { t: t('ownerTitleAnalytics'), s: t('ownerSubAnalytics') },
+    rates: { t: t('dailyRatesTitle'), s: t('dailyRatesSub') },
     'egg-stock': { t: t('ownerTitleEggStock'), s: t('ownerSubEggStock') },
     'feed-stock': { t: t('ownerTitleFeedStock'), s: t('ownerSubFeedStock') },
     sales: { t: t('ownerTitleSales'), s: t('ownerSubSales') },
@@ -141,7 +148,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
     medicines: { t: t('ownerTitleMedicine'), s: t('ownerSubMedicine') },
     sheds: { t: t('ownerTitleSheds'), s: t('ownerSubSheds') },
     logs: { t: t('ownerTitleLogs'), s: t('ownerSubLogs') },
-    users: { t: t('ownerTitleUsers'), s: t('ownerSubUsers') },
+    users: { t: t('ownerNavUsersTwoRole'), s: t('usersTwoRoleIntro') },
   };
 
   return (
@@ -186,6 +193,19 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           onShedFilterChange={setShedFilter}
           onGoToVaccines={() => setActiveTab('vaccines')}
           onGoToLogs={() => setActiveTab('logs')}
+        />
+      ) : activeTab === 'rates' ? (
+        <DailyRatesProfitTab
+          data={dailyRates}
+          sheds={activeSheds}
+          from={from}
+          to={to}
+          shedFilter={shedFilter}
+          onFromChange={setFrom}
+          onToChange={setTo}
+          onShedFilterChange={setShedFilter}
+          onRefresh={loadAll}
+          onError={setError}
         />
       ) : activeTab === 'egg-stock' ? (
         <EggStockTab data={eggStock} />
@@ -288,8 +308,8 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                     <th className="px-4 py-3">{t('shed')}</th>
                     <th className="px-4 py-3">{t('worker')}</th>
                     <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
-                    <th className="px-4 py-3 text-right">{t('goodEggsShort')}</th>
-                    <th className="px-4 py-3 text-right">{t('brokenEggsShort')}</th>
+                    <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                    <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
                     <th className="px-4 py-3 text-right">{t('mortalityShort')}</th>
                     <th className="px-4 py-3">{t('vaccine')}</th>
                     <th className="px-4 py-3">{t('photosLabel')}</th>
@@ -316,9 +336,9 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                           {fmtNum(log.feed_kg, 1)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                          {fmtNum(log.eggs_good)}
+                          {fmtNum(log.eggs_good / 30, 1)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-500">
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
                           {fmtNum(log.eggs_broken)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">

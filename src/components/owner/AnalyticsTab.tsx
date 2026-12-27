@@ -227,37 +227,72 @@ export function AnalyticsTab({
         </div>
       </div>
 
-      {/* Stock & Sales Summary Strip */}
+      {/* Stock & Profit Summary Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('periodSalesKpi')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-emerald-700">
-            {fmtRupees(kpis?.totalSalesValue ?? 0)}
+          <div className="text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
+            {fmtRupees(kpis?.totalEggRevenue ?? 0)}
           </div>
           <div className="mt-0.5 text-xs text-slate-500">
-            {t('salesOfEggs', { count: fmtNum(kpis?.totalEggsSold ?? 0) })}
+            {fmtNum(kpis?.totalEggTrays ?? 0, 1)} {t('traysShort')} · ₹{fmtNum(kpis?.latestEggRatePerTray ?? 0, 0)}/{t('trayWord')}
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('currentEggStock')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.currentEggStock ?? 0)}
+          <div className="text-xs font-medium text-slate-500">{t('feedCostKpi')}</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums text-amber-800">
+            {fmtRupees(kpis?.totalFeedCost ?? 0)}
           </div>
           <div className="mt-0.5 text-xs text-slate-500">
-            {t('traysCount', { count: fmtNum((kpis?.currentEggStock ?? 0) / 30, 1) })}
+            {fmtNum(kpis?.totalFeedKg ?? 0, 1)} {t('kg')} · {t('feedStockBalance')}: {fmtNum(kpis?.currentFeedStockKg ?? 0, 1)} {t('kg')}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedStockBalance')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.currentFeedStockKg ?? 0, 1)}{' '}
-            <span className="text-sm font-normal text-slate-500">{t('kg')}</span>
+        <div
+          className={`rounded-xl border p-4 ${
+            (kpis?.totalProfit ?? 0) >= 0
+              ? 'border-emerald-200 bg-emerald-50/70'
+              : 'border-rose-200 bg-rose-50/70'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              (kpis?.totalProfit ?? 0) >= 0 ? 'text-emerald-800' : 'text-rose-800'
+            }`}
+          >
+            {t('netProfitKpi')}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500">
-            {t('totalMedicineCost')}: {fmtRupees(kpis?.totalMedicineCost ?? 0)}
+          <div
+            className={`mt-1 text-xl font-semibold tabular-nums ${
+              (kpis?.totalProfit ?? 0) >= 0 ? 'text-emerald-900' : 'text-rose-900'
+            }`}
+          >
+            {fmtRupees(kpis?.totalProfit ?? 0)}
           </div>
+          <div className="mt-0.5 text-xs text-slate-600">
+            {t('avgPerDayProfit', { val: fmtRupees(kpis?.avgProfitPerDay ?? 0) })}
+          </div>
+        </div>
+      </div>
+
+      {/* Daily Profit Chart */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <h3 className="mb-1 text-sm font-semibold text-slate-900">{t('chartProfitTitle')}</h3>
+        <p className="mb-4 text-xs text-slate-500">{t('chartProfitSub')}</p>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={trendData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
+              <Tooltip contentStyle={{ borderRadius: 8, borderColor: '#e2e8f0', fontSize: 12 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="egg_revenue" name={t('eggRevenueKpi')} fill="#0284c7" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="feed_cost" name={t('feedCostKpi')} fill="#d97706" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="daily_profit" name={t('dailyProfitCol')} fill="#15803d" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 

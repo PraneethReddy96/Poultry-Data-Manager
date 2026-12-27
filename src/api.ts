@@ -1,6 +1,7 @@
 import type {
   AnalyticsResponse,
   DailyLog,
+  DailyRatesResponse,
   EggStockResponse,
   FeedCategory,
   FeedItem,
@@ -66,6 +67,16 @@ export const api = {
   deleteShed: (id: number) =>
     request<{ deleted?: boolean; archived?: boolean; message?: string }>(`/api/sheds/${id}`, {
       method: 'DELETE',
+    }),
+  setShedAge: (id: number, age_days: number, clear_cull = true) =>
+    request<{ shed: Shed }>(`/api/sheds/${id}/set-age`, {
+      method: 'POST',
+      body: JSON.stringify({ age_days, clear_cull }),
+    }),
+  setShedCulled: (id: number, payload: { clear?: boolean; culled_date?: string }) =>
+    request<{ shed: Shed }>(`/api/sheds/${id}/cull`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   // Daily Logs
@@ -227,4 +238,21 @@ export const api = {
     request<{ deleted: boolean }>(`/api/photos/${id}`, { method: 'DELETE' }),
 
   getBackupJsonUrl: () => '/api/backup.json',
+
+  // Daily Rates & Profit (Owner)
+  getDailyRates: (params: { from: string; to: string; shedId?: string }) => {
+    const q = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
+    return request<DailyRatesResponse>(`/api/daily-rates?${q.toString()}`);
+  },
+  saveDailyRate: (date: string, payload: { egg_rate_per_tray: number; feed_rate_per_kg: number; notes?: string }) =>
+    request<{ ok: boolean }>(`/api/daily-rates/${encodeURIComponent(date)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  saveFeedItemRate: (payload: { feed_item_id: number; rate_per_kg: number; rate_date?: string }) =>
+    request<{ ok: boolean }>('/api/feed-item-rates', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 };
