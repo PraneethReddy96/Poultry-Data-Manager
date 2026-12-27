@@ -1,0 +1,230 @@
+import type {
+  AnalyticsResponse,
+  DailyLog,
+  EggStockResponse,
+  FeedCategory,
+  FeedItem,
+  FeedStockResponse,
+  MedicineLog,
+  PhotoEntityType,
+  PhotoKind,
+  PhotoMeta,
+  SalesResponse,
+  Shed,
+  TodayBoardItem,
+  User,
+  VaccineSchedule,
+} from './types';
+
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+
+  const isJson = res.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await res.json() : null;
+
+  if (!res.ok) {
+    const err = new Error(data?.error || `Request failed (${res.status})`) as Error & {
+      status?: number;
+      payload?: unknown;
+    };
+    err.status = res.status;
+    err.payload = data;
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  // Auth
+  login: (email: string, password: string) =>
+    request<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  me: () => request<{ user: User; today: string }>('/api/auth/me'),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ ok: boolean; user: User }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  // Sheds
+  getSheds: (includeArchived = false) =>
+    request<{ sheds: Shed[] }>(`/api/sheds?includeArchived=${includeArchived}`),
+  createShed: (payload: Record<string, unknown>) =>
+    request<{ shed: Shed }>('/api/sheds', { method: 'POST', body: JSON.stringify(payload) }),
+  updateShed: (id: number, payload: Record<string, unknown>) =>
+    request<{ shed: Shed }>(`/api/sheds/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteShed: (id: number) =>
+    request<{ deleted?: boolean; archived?: boolean; message?: string }>(`/api/sheds/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Daily Logs
+  getLogs: (params: { shedId?: string; from?: string; to?: string; status?: string; mine?: boolean; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    if (params.status && params.status !== 'all') q.set('status', params.status);
+    if (params.mine) q.set('mine', 'true');
+    if (params.limit) q.set('limit', String(params.limit));
+    return request<{ logs: DailyLog[] }>(`/api/logs?${q.toString()}`);
+  },
+  getTodayStatus: (date?: string) =>
+    request<{ date: string; items: TodayBoardItem[] }>(
+      `/api/logs/today-status${date ? `?date=${encodeURIComponent(date)}` : ''}`
+    ),
+  createLog: (payload: Record<string, unknown>) =>
+    request<{ log: DailyLog }>('/api/logs', { method: 'POST', body: JSON.stringify(payload) }),
+  updateLog: (id: number, payload: Record<string, unknown>) =>
+    request<{ log: DailyLog }>(`/api/logs/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  reviewLog: (id: number, status: 'approved' | 'flagged' | 'pending', review_note = '') =>
+    request<{ log: DailyLog }>(`/api/logs/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ status, review_note }),
+    }),
+  getExportCsvUrl: (params: { shedId?: string; from?: string; to?: string; status?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    if (params.status && params.status !== 'all') q.set('status', params.status);
+    return `/api/logs/export.csv?${q.toString()}`;
+  },
+
+  // Vaccines
+  getVaccines: (params: { shedId?: string; filter?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
+    if (params.filter && params.filter !== 'all') q.set('filter', params.filter);
+    return request<{ vaccines: VaccineSchedule[]; today: string }>(`/api/vaccines?${q.toString()}`);
+  },
+  createVaccine: (payload: Record<string, unknown>) =>
+    request<{ vaccines: VaccineSchedule[] }>('/api/vaccines', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateVaccine: (id: number, payload: Record<string, unknown>) =>
+    request<{ vaccine: VaccineSchedule }>(`/api/vaccines/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  completeVaccine: (id: number, completed_date?: string) =>
+    request<{ vaccine: VaccineSchedule }>(`/api/vaccines/${id}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ completed_date }),
+    }),
+  deleteVaccine: (id: number) =>
+    request<{ deleted: boolean }>(`/api/vaccines/${id}`, { method: 'DELETE' }),
+
+  // Analytics
+  getAnalytics: (params: { from: string; to: string; shedId?: string }) => {
+    const q = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
+    return request<AnalyticsResponse>(`/api/analytics?${q.toString()}`);
+  },
+
+  // Users (hierarchical)
+  getUsers: () => request<{ users: User[] }>('/api/users'),
+  createUser: (payload: Record<string, unknown>) =>
+    request<{ user: User; temporaryPassword?: string }>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (id: number, payload: Record<string, unknown>) =>
+    request<{ user: User; temporaryPassword?: string }>(`/api/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Egg Stock
+  getEggStock: () => request<EggStockResponse>('/api/egg-stock'),
+
+  // Feed Catalog (Categories & Subcategories)
+  getFeedCatalog: (includeInactive = false) =>
+    request<{ categories: FeedCategory[] }>(`/api/feed-catalog?includeInactive=${includeInactive}`),
+  createFeedCategory: (name: string) =>
+    request<{ category: FeedCategory }>('/api/feed-categories', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  deleteFeedCategory: (id: number) =>
+    request<{ deleted?: boolean; archived?: boolean }>(`/api/feed-categories/${id}`, {
+      method: 'DELETE',
+    }),
+  createFeedItem: (category_id: number, name: string) =>
+    request<{ item: FeedItem }>('/api/feed-items', {
+      method: 'POST',
+      body: JSON.stringify({ category_id, name }),
+    }),
+  deleteFeedItem: (id: number) =>
+    request<{ deleted?: boolean; archived?: boolean }>(`/api/feed-items/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Feed & Stock
+  getFeedStock: () => request<FeedStockResponse>('/api/feed-stock'),
+  getMyFeedLoads: () =>
+    request<{
+      loads: Array<{
+        id: number;
+        txn_date: string;
+        feed_type: string;
+        item_name: string;
+        category_name: string;
+        quantity_kg: number;
+        supplier: string;
+        notes: string;
+        photo_count: number;
+      }>;
+    }>('/api/feed-loads/mine'),
+  addFeedStock: (payload: Record<string, unknown>) =>
+    request<{ transaction: unknown }>('/api/feed-stock', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteFeedStock: (id: number) =>
+    request<{ deleted: boolean }>(`/api/feed-stock/${id}`, { method: 'DELETE' }),
+
+  // Sales Register
+  getSales: () => request<SalesResponse>('/api/sales'),
+  createSale: (payload: Record<string, unknown>) =>
+    request<{ id: number }>('/api/sales', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSaleStatus: (id: number, payment_status: 'paid' | 'pending') =>
+    request<{ ok: boolean }>(`/api/sales/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ payment_status }),
+    }),
+  deleteSale: (id: number) =>
+    request<{ deleted: boolean }>(`/api/sales/${id}`, { method: 'DELETE' }),
+
+  // Medicine Register
+  getMedicines: (shedId?: string) =>
+    request<{ medicines: MedicineLog[]; total_cost: number }>(
+      `/api/medicines${shedId && shedId !== 'all' ? `?shedId=${encodeURIComponent(shedId)}` : ''}`
+    ),
+  createMedicine: (payload: Record<string, unknown>) =>
+    request<{ id: number }>('/api/medicines', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteMedicine: (id: number) =>
+    request<{ deleted: boolean }>(`/api/medicines/${id}`, { method: 'DELETE' }),
+
+  // Photos
+  uploadPhoto: (payload: {
+    entity_type: PhotoEntityType;
+    entity_id: number;
+    photo_kind: PhotoKind;
+    data_url: string;
+    original_name?: string;
+    caption?: string;
+  }) => request<{ photo: PhotoMeta }>('/api/photos', { method: 'POST', body: JSON.stringify(payload) }),
+  deletePhoto: (id: number) =>
+    request<{ deleted: boolean }>(`/api/photos/${id}`, { method: 'DELETE' }),
+
+  getBackupJsonUrl: () => '/api/backup.json',
+};

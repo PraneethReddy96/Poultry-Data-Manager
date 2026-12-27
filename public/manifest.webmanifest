@@ -1,0 +1,17 @@
+{
+  "name": "FlockLedger — Poultry Farm Management",
+  "short_name": "FlockLedger",
+  "description": "Simple daily poultry farm tracking for workers, supervisors, and owners",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#047857",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

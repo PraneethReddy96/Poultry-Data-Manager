@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BarChart3,
+  Syringe,
+  Warehouse,
+  FileSpreadsheet,
+  Users,
+  Download,
+  AlertCircle,
+  Egg,
+  Package,
+  IndianRupee,
+  Pill,
+} from 'lucide-react';
+import { api } from '../api';
+import type {
+  AnalyticsResponse,
+  DailyLog,
+  EggStockResponse,
+  FeedCategory,
+  FeedStockResponse,
+  MedicineLog,
+  SalesResponse,
+  Shed,
+  User,
+  VaccineSchedule,
+} from '../types';
+import { Layout, type NavItem } from '../components/Layout';
+import { AnalyticsTab } from '../components/owner/AnalyticsTab';
+import { VaccinesTab } from '../components/owner/VaccinesTab';
+import { ShedsTab } from '../components/owner/ShedsTab';
+import { UsersTab } from '../components/owner/UsersTab';
+import { EggStockTab } from '../components/owner/EggStockTab';
+import { FeedStockTab } from '../components/owner/FeedStockTab';
+import { SalesRegisterTab } from '../components/owner/SalesRegisterTab';
+import { MedicineRegisterTab } from '../components/owner/MedicineRegisterTab';
+import { PhotoBadgeButton } from '../components/PhotoViewer';
+import { daysAgoLocal, fmtNum, formatShortDate, todayLocal } from '../utils/format';
+import { useI18n } from '../i18n/I18nContext';
+
+interface OwnerDashboardProps {
+  user: User;
+  onLogout: () => void;
+}
+
+export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
+  const { t } = useI18n();
+  const [activeTab, setActiveTab] = useState('analytics');
+  const [from, setFrom] = useState(daysAgoLocal(29));
+  const [to, setTo] = useState(todayLocal());
+  const [shedFilter, setShedFilter] = useState('all');
+
+  const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [sheds, setSheds] = useState<Shed[]>([]);
+  const [vaccines, setVaccines] = useState<VaccineSchedule[]>([]);
+  const [logs, setLogs] = useState<DailyLog[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [eggStock, setEggStock] = useState<EggStockResponse | null>(null);
+  const [feedStock, setFeedStock] = useState<FeedStockResponse | null>(null);
+  const [feedCatalog, setFeedCatalog] = useState<FeedCategory[]>([]);
+  const [salesData, setSalesData] = useState<SalesResponse | null>(null);
+  const [medicines, setMedicines] = useState<MedicineLog[]>([]);
+  const [medTotalCost, setMedTotalCost] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadAll = useCallback(async () => {
+    setError('');
+    try {
+      const [shedRes, analyticsRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
+        await Promise.all([
+          api.getSheds(true),
+          api.getAnalytics({ from, to, shedId: shedFilter }),
+          api.getVaccines(),
+          api.getLogs({
+            from,
+            to,
+            shedId: shedFilter,
+            limit: 200,
+          }),
+          api.getUsers(),
+          api.getEggStock(),
+          api.getFeedStock(),
+          api.getFeedCatalog(),
+          api.getSales(),
+          api.getMedicines(shedFilter),
+        ]);
+      setSheds(shedRes.sheds);
+      setAnalytics(analyticsRes);
+      setVaccines(vacRes.vaccines);
+      setLogs(logRes.logs);
+      setUsers(userRes.users);
+      setEggStock(eggRes);
+      setFeedStock(feedRes);
+      setFeedCatalog(catRes.categories);
+      setSalesData(saleRes);
+      setMedicines(medRes.medicines);
+      setMedTotalCost(medRes.total_cost);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('loading'));
+    } finally {
+      setLoading(false);
+    }
+  }, [from, to, shedFilter, t]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const activeSheds = sheds.filter((s) => s.status !== 'archived');
+  const overdueVaccines = vaccines.filter((v) => v.computed_status === 'overdue').length;
+
+  const navItems: NavItem[] = [
+    { id: 'analytics', label: t('ownerNavAnalytics'), icon: <BarChart3 className="h-4 w-4" /> },
+    { id: 'egg-stock', label: t('ownerNavEggStock'), icon: <Egg className="h-4 w-4" /> },
+    { id: 'feed-stock', label: t('ownerNavFeedStock'), icon: <Package className="h-4 w-4" /> },
+    { id: 'sales', label: t('ownerNavSales'), icon: <IndianRupee className="h-4 w-4" /> },
+    {
+      id: 'vaccines',
+      label: t('ownerNavVaccines'),
+      icon: <Syringe className="h-4 w-4" />,
+      badge: overdueVaccines,
+    },
+    { id: 'medicines', label: t('ownerNavMedicine'), icon: <Pill className="h-4 w-4" /> },
+    { id: 'sheds', label: t('ownerNavSheds', { count: activeSheds.length }), icon: <Warehouse className="h-4 w-4" /> },
+    {
+      id: 'logs',
+      label: t('ownerNavLogs'),
+      icon: <FileSpreadsheet className="h-4 w-4" />,
+    },
+    { id: 'users', label: t('ownerNavUsers'), icon: <Users className="h-4 w-4" /> },
+  ];
+
+  const titles: Record<string, { t: string; s: string }> = {
+    analytics: { t: t('ownerTitleAnalytics'), s: t('ownerSubAnalytics') },
+    'egg-stock': { t: t('ownerTitleEggStock'), s: t('ownerSubEggStock') },
+    'feed-stock': { t: t('ownerTitleFeedStock'), s: t('ownerSubFeedStock') },
+    sales: { t: t('ownerTitleSales'), s: t('ownerSubSales') },
+    vaccines: { t: t('ownerTitleVaccines'), s: t('ownerSubVaccines') },
+    medicines: { t: t('ownerTitleMedicine'), s: t('ownerSubMedicine') },
+    sheds: { t: t('ownerTitleSheds'), s: t('ownerSubSheds') },
+    logs: { t: t('ownerTitleLogs'), s: t('ownerSubLogs') },
+    users: { t: t('ownerTitleUsers'), s: t('ownerSubUsers') },
+  };
+
+  return (
+    <Layout
+      user={user}
+      title={titles[activeTab]?.t || t('owner')}
+      subtitle={titles[activeTab]?.s}
+      navItems={navItems}
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      onLogout={onLogout}
+    >
+      {error && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            className="text-xs font-medium underline"
+          >
+            {t('dismiss')}
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          {t('loadingFarmData')}
+        </div>
+      ) : activeTab === 'analytics' ? (
+        <AnalyticsTab
+          analytics={analytics}
+          sheds={activeSheds}
+          from={from}
+          to={to}
+          shedFilter={shedFilter}
+          onFromChange={setFrom}
+          onToChange={setTo}
+          onShedFilterChange={setShedFilter}
+          onGoToVaccines={() => setActiveTab('vaccines')}
+          onGoToLogs={() => setActiveTab('logs')}
+        />
+      ) : activeTab === 'egg-stock' ? (
+        <EggStockTab data={eggStock} />
+      ) : activeTab === 'feed-stock' ? (
+        <FeedStockTab
+          data={feedStock}
+          feedCatalog={feedCatalog}
+          canDelete
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : activeTab === 'sales' ? (
+        <SalesRegisterTab
+          data={salesData}
+          sheds={activeSheds}
+          canDelete
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : activeTab === 'medicines' ? (
+        <MedicineRegisterTab
+          medicines={medicines}
+          totalCost={medTotalCost}
+          sheds={activeSheds}
+          canDelete
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : activeTab === 'vaccines' ? (
+        <VaccinesTab
+          vaccines={vaccines}
+          sheds={activeSheds}
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : activeTab === 'sheds' ? (
+        <ShedsTab
+          sheds={sheds}
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : activeTab === 'users' ? (
+        <UsersTab
+          users={users}
+          sheds={activeSheds}
+          currentUserId={user.id}
+          currentUserRole="owner"
+          onRefresh={loadAll}
+          onError={setError}
+        />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={shedFilter}
+                onChange={(e) => setShedFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-emerald-600"
+              >
+                <option value="all">{t('allSheds')}</option>
+                {activeSheds.map((s) => (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-emerald-600"
+              />
+              <span className="text-xs text-slate-400">{t('to')}</span>
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <a
+              href={api.getExportCsvUrl({
+                shedId: shedFilter,
+                from,
+                to,
+              })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" /> {t('exportCsv')}
+            </a>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">{t('date')}</th>
+                    <th className="px-4 py-3">{t('shed')}</th>
+                    <th className="px-4 py-3">{t('worker')}</th>
+                    <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
+                    <th className="px-4 py-3 text-right">{t('goodEggsShort')}</th>
+                    <th className="px-4 py-3 text-right">{t('brokenEggsShort')}</th>
+                    <th className="px-4 py-3 text-right">{t('mortalityShort')}</th>
+                    <th className="px-4 py-3">{t('vaccine')}</th>
+                    <th className="px-4 py-3">{t('photosLabel')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {logs.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                        {t('noLogsFound')}
+                      </td>
+                    </tr>
+                  ) : (
+                    logs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                          {formatShortDate(log.log_date)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                          {log.submitted_by_name || t('none')}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                          {fmtNum(log.feed_kg, 1)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                          {fmtNum(log.eggs_good)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-500">
+                          {fmtNum(log.eggs_broken)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                          {fmtNum(log.mortality)}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {log.vaccine_done ? log.vaccine_name : t('none')}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <PhotoBadgeButton
+                            photos={log.photos}
+                            title={`${log.shed_code} (${formatShortDate(log.log_date)})`}
+                            onDelete={async (photoId) => {
+                              try {
+                                await api.deletePhoto(photoId);
+                                loadAll();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+                              }
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </Layout>
+  );
+}

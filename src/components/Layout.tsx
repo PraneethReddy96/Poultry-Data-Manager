@@ -1,0 +1,261 @@
+import { type ReactNode, useEffect, useState } from 'react';
+import { LogOut, Menu, X, Feather, Download, KeyRound } from 'lucide-react';
+import type { User } from '../types';
+import { useI18n } from '../i18n/I18nContext';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { ChangePasswordModal } from './ChangePasswordModal';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export interface NavItem {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  badge?: number;
+}
+
+interface LayoutProps {
+  user: User;
+  title: string;
+  subtitle?: string;
+  navItems: NavItem[];
+  activeTab: string;
+  onTabChange: (id: string) => void;
+  onLogout: () => void;
+  children: ReactNode;
+}
+
+const ROLE_BADGE_CLS: Record<string, string> = {
+  owner: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  supervisor: 'bg-sky-50 text-sky-700 border-sky-200',
+  worker: 'bg-amber-50 text-amber-700 border-amber-200',
+};
+
+export function Layout({
+  user,
+  title,
+  subtitle,
+  navItems,
+  activeTab,
+  onTabChange,
+  onLogout,
+  children,
+}: LayoutProps) {
+  const { t } = useI18n();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstall = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') setInstallPrompt(null);
+  };
+
+  const roleLabel =
+    user.role === 'owner' ? t('owner') : user.role === 'supervisor' ? t('supervisor') : t('worker');
+
+  const handleNav = (id: string) => {
+    onTabChange(id);
+    setMobileOpen(false);
+  };
+
+  const navContent = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2.5 border-b border-slate-200 px-5 py-4">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white">
+          <Feather className="h-4 w-4" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-slate-900">{t('appName')}</div>
+          <div className="text-xs text-slate-500">{t('appTagline')}</div>
+        </div>
+      </div>
+
+      <nav className="flex-1 space-y-1 p-3">
+        {navItems.map((item) => {
+          const active = item.id === activeTab;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleNav(item.id)}
+              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-emerald-50 text-emerald-800'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 text-left">
+                <span className={active ? 'text-emerald-700' : 'text-slate-400'}>{item.icon}</span>
+                {item.label}
+              </span>
+              {item.badge != null && item.badge > 0 && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 tabular-nums">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-slate-200 p-4">
+        <div className="mb-3 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium text-slate-900">{user.name}</div>
+            <div className="truncate text-xs text-slate-500">{user.email}</div>
+          </div>
+          <span
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${ROLE_BADGE_CLS[user.role]}`}
+          >
+            {roleLabel}
+          </span>
+        </div>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setShowChangePw(true);
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            {t('changePassword')}
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <LogOut className="h-4 w-4" />
+            {t('signOut')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {/* Desktop Sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-slate-200 bg-white lg:block">
+        {navContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="fixed inset-0 bg-slate-900/30" onClick={() => setMobileOpen(false)} />
+          <div className="fixed inset-y-0 left-0 w-64 bg-white shadow-xl">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3 top-3.5 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              aria-label={t('close')}
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {navContent}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="lg:pl-60">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="shrink-0 rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-slate-900 sm:text-xl">{title}</h1>
+              {subtitle && <p className="hidden truncate text-xs text-slate-500 sm:block sm:text-sm">{subtitle}</p>}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstall}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 sm:px-2.5 sm:py-1.5 sm:text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Install App</span>
+              </button>
+            )}
+            <LanguageSwitcher compact />
+            <span
+              className={`hidden rounded-full border px-2.5 py-0.5 text-xs font-medium sm:inline-flex ${ROLE_BADGE_CLS[user.role]}`}
+            >
+              {t('roleView', { role: roleLabel })}
+            </span>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-7xl px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">{children}</main>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-0.5 overflow-x-auto border-t border-slate-200 bg-white/95 px-1 py-1.5 shadow-[0_-2px_10px_rgba(15,23,42,0.05)] backdrop-blur lg:hidden"
+        aria-label="Mobile navigation"
+      >
+        {navItems.map((item) => {
+          const active = item.id === activeTab;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleNav(item.id)}
+              className={`relative flex min-w-[68px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-[10px] font-medium transition-colors ${
+                active
+                  ? 'bg-emerald-50 text-emerald-800'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              <span className={active ? 'text-emerald-700' : 'text-slate-400'}>{item.icon}</span>
+              <span className="max-w-[74px] truncate">{item.label}</span>
+              {item.badge != null && item.badge > 0 && (
+                <span className="absolute right-2 top-0.5 rounded-full bg-rose-600 px-1.5 py-0 text-[9px] font-bold leading-4 text-white tabular-nums">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {showChangePw && (
+        <ChangePasswordModal
+          onSuccess={() => setShowChangePw(false)}
+          onClose={() => setShowChangePw(false)}
+        />
+      )}
+    </div>
+  );
+}
