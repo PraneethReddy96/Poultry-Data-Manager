@@ -451,6 +451,70 @@ export function AnalyticsTab({
         )}
       </div>
 
+      {/* Farm-by-Farm Comparison (Owner Multi-Farm Overview) */}
+      {(analytics?.farmComparison || []).length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">{t('farmComparisonTitle')}</h3>
+            <p className="mt-0.5 text-xs text-slate-500">{t('farmComparisonSub')}</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">{t('farmLabel')}</th>
+                  <th className="px-4 py-3 text-right">{t('shedsCountLabel')}</th>
+                  <th className="px-4 py-3 text-right">{t('liveBirds')}</th>
+                  <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('eggRevenueKpi')}</th>
+                  <th className="px-4 py-3 text-right">{t('feedCostKpi')}</th>
+                  <th className="px-4 py-3 text-right">{t('netProfitKpi')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(analytics?.farmComparison || []).map((f) => (
+                  <tr key={f.farm_id} className="hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="font-semibold text-slate-900">{f.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {f.code}
+                        {f.location ? ` · ${f.location}` : ''}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                      {f.shed_count}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                      {fmtNum(f.live_birds)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                      {fmtNum(f.eggs_trays, 1)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                      {fmtNum(f.feed_kg, 1)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">
+                      {fmtRupees(f.egg_revenue)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-amber-800">
+                      {fmtRupees(f.feed_cost)}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${
+                        f.net_profit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {fmtRupees(f.net_profit)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Shed Performance Table */}
       <div className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-5 py-4">

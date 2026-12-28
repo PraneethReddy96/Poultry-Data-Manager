@@ -75,9 +75,11 @@ export function createAuthMiddleware(db) {
     const session = db
       .prepare(
         `SELECT s.token_hash, s.expires_at, u.id, u.name, u.email, u.role, u.phone, u.active,
-                u.supervisor_id, u.must_change_password
+                u.supervisor_id, u.must_change_password, u.farm_id,
+                f.name AS farm_name, f.code AS farm_code
          FROM sessions s
          JOIN users u ON u.id = s.user_id
+         LEFT JOIN farms f ON f.id = u.farm_id
          WHERE s.token_hash = ?`
       )
       .get(tokenHash);
@@ -104,6 +106,9 @@ export function createAuthMiddleware(db) {
       active: Boolean(session.active),
       supervisor_id: session.supervisor_id ?? null,
       must_change_password: Boolean(session.must_change_password),
+      farm_id: session.farm_id ?? null,
+      farm_name: session.farm_name || null,
+      farm_code: session.farm_code || null,
       assignedShedIds: assignedSheds,
     };
     req.sessionTokenHash = tokenHash;

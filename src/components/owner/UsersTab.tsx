@@ -1,11 +1,12 @@
 import { type FormEvent, useState } from 'react';
 import { Plus, Pencil, X, KeyRound, Copy, Check, MessageCircle } from 'lucide-react';
 import { api } from '../../api';
-import type { Shed, User, UserRole } from '../../types';
+import type { Farm, Shed, User, UserRole } from '../../types';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface UsersTabProps {
   users: User[];
+  farms: Farm[];
   sheds?: Shed[];
   currentUserId: number;
   currentUserRole?: UserRole;
@@ -21,13 +22,15 @@ const ROLE_CLS: Record<string, string> = {
 interface CredentialPopup {
   name: string;
   role: UserRole;
+  farmName?: string | null;
   email: string;
   phone: string;
   tempPassword: string;
 }
 
-export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabProps) {
+export function UsersTab({ users, farms, currentUserId, onRefresh, onError }: UsersTabProps) {
   const { t } = useI18n();
+  const activeFarms = farms.filter((f) => f.active);
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
@@ -36,6 +39,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'supervisor' | 'owner'>('supervisor');
+  const [farmId, setFarmId] = useState<string>('');
   const [phone, setPhone] = useState('');
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,6 +55,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
     setEmail('');
     setPassword('');
     setRole('supervisor');
+    setFarmId(activeFarms[0] ? String(activeFarms[0].id) : '');
     setPhone('');
     setActive(true);
     setShowForm(true);
@@ -62,6 +67,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
     setEmail(u.email);
     setPassword('');
     setRole(u.role === 'owner' ? 'owner' : 'supervisor');
+    setFarmId(u.farm_id ? String(u.farm_id) : activeFarms[0] ? String(activeFarms[0].id) : '');
     setPhone(u.phone || '');
     setActive(u.active);
     setShowForm(true);
@@ -75,6 +81,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
         name,
         email,
         role,
+        farm_id: role === 'supervisor' && farmId ? Number(farmId) : null,
         phone,
         active,
       };
@@ -92,6 +99,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
         setCredsPopup({
           name: res.user.name,
           role: res.user.role,
+          farmName: res.user.farm_name,
           email: res.user.email,
           phone: res.user.phone,
           tempPassword: res.temporaryPassword,
@@ -113,6 +121,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
         setCredsPopup({
           name: res.user.name,
           role: res.user.role,
+          farmName: res.user.farm_name,
           email: res.user.email,
           phone: res.user.phone,
           tempPassword: res.temporaryPassword,
@@ -127,12 +136,15 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
     const loginId = c.phone || c.email;
     return [
       `FlockLedger (${roleLabel(c.role)} Login)`,
+      c.farmName ? `Farm: ${c.farmName}` : '',
       `Name: ${c.name}`,
       `App: ${window.location.origin}`,
       `Login: ${loginId}`,
       `Temp Password: ${c.tempPassword}`,
       `(Please change your password on first login.)`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   };
 
   const handleCopy = async () => {
@@ -243,6 +255,27 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
               </select>
             </div>
 
+            {role === 'supervisor' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  {t('assignedFarmLabel')} *
+                </label>
+                <select
+                  required
+                  value={farmId}
+                  onChange={(e) => setFarmId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                >
+                  {activeFarms.map((f) => (
+                    <option key={f.id} value={String(f.id)}>
+                      {f.name} ({f.code})
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">{t('farmLockHint')}</p>
+              </div>
+            )}
+
             {editing && editing.id !== currentUserId && (
               <div className="flex items-end pb-2">
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
@@ -285,6 +318,7 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
                 <th className="px-4 py-3">{t('name')}</th>
                 <th className="px-4 py-3">{t('email')}</th>
                 <th className="px-4 py-3">{t('role')}</th>
+                <th className="px-4 py-3">{t('farmLabel')}</th>
                 <th className="px-4 py-3">{t('status')}</th>
                 <th className="px-4 py-3 text-right">{t('action')}</th>
               </tr>
@@ -312,6 +346,18 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
                     >
                       {roleLabel(u.role)}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">
+                    {u.role === 'owner' ? (
+                      <span className="font-medium text-emerald-700">{t('allFarmsLabel')}</span>
+                    ) : u.farm_name ? (
+                      <span>
+                        {u.farm_name}{' '}
+                        <span className="text-slate-400">({u.farm_code})</span>
+                      </span>
+                    ) : (
+                      <span className="text-rose-600">{t('noFarmAssigned')}</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {u.active ? (
@@ -363,6 +409,12 @@ export function UsersTab({ users, currentUserId, onRefresh, onError }: UsersTabP
                 <span className="text-slate-500">{t('role')}:</span>
                 <span className="font-medium text-slate-900">{roleLabel(credsPopup.role)}</span>
               </div>
+              {credsPopup.farmName && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">{t('farmLabel')}:</span>
+                  <span className="font-medium text-slate-900">{credsPopup.farmName}</span>
+                </div>
+              )}
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">{t('emailOrPhone')}:</span>
                 <span className="font-mono text-slate-900">{credsPopup.phone || credsPopup.email}</span>

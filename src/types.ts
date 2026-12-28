@@ -1,5 +1,39 @@
 export type UserRole = 'worker' | 'supervisor' | 'owner';
 
+export interface Farm {
+  id: number;
+  name: string;
+  code: string;
+  location: string;
+  notes: string;
+  active: boolean;
+  shed_count?: number;
+  live_birds?: number;
+  supervisor_count?: number;
+  missing_today?: number;
+  today_eggs_trays?: number;
+  today_damage_eggs?: number;
+  today_feed_kg?: number;
+  created_at?: string;
+}
+
+export interface FarmComparisonRow {
+  farm_id: number;
+  code: string;
+  name: string;
+  location: string;
+  shed_count: number;
+  live_birds: number;
+  missing_today: number;
+  eggs_trays: number;
+  damage_eggs: number;
+  feed_kg: number;
+  lay_rate_pct: number;
+  egg_revenue: number;
+  feed_cost: number;
+  net_profit: number;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -7,6 +41,9 @@ export interface User {
   role: UserRole;
   phone: string;
   active: boolean;
+  farm_id?: number | null;
+  farm_name?: string | null;
+  farm_code?: string | null;
   supervisor_id?: number | null;
   supervisor_name?: string | null;
   must_change_password?: boolean;
@@ -22,6 +59,9 @@ export interface ShedWorker {
 
 export interface Shed {
   id: number;
+  farm_id?: number | null;
+  farm_name?: string | null;
+  farm_code?: string | null;
   code: string;
   name: string;
   capacity: number;
@@ -59,6 +99,9 @@ export type LogStatus = 'pending' | 'approved' | 'flagged';
 
 export interface DailyLog {
   id: number;
+  farm_id?: number | null;
+  farm_name?: string | null;
+  farm_code?: string | null;
   shed_id: number;
   shed_code: string;
   shed_name: string;
@@ -215,6 +258,7 @@ export interface AnalyticsResponse {
     feed_per_bird_g: number;
   }[];
   feedByType: { feed_type: string; category?: string; kg: number }[];
+  farmComparison?: FarmComparisonRow[];
 }
 
 export interface EggStockResponse {
@@ -285,6 +329,9 @@ export interface DailyLogFeedEntry {
 
 export interface FeedStockTxn {
   id: number;
+  farm_id?: number | null;
+  farm_name?: string | null;
+  farm_code?: string | null;
   txn_date: string;
   shed_id: number | null;
   shed_code: string | null;

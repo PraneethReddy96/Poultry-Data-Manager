@@ -87,13 +87,15 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
           ? t('feedInventoryTitle')
           : t('shedHistoryNav')
       }
-      subtitle={
+      subtitle={`${
+        user.farm_name ? `${user.farm_name}${user.farm_code ? ` (${user.farm_code})` : ''} · ` : ''
+      }${
         activeTab === 'feed'
           ? t('feedLoadSubtitle')
           : activeTab === 'history'
           ? t('shedHistorySub')
           : t('supSimpleEntrySub')
-      }
+      }`}
       navItems={navItems}
       activeTab={activeTab}
       onTabChange={(id) => {

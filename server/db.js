@@ -36,6 +36,16 @@ export function initDatabase() {
   db.exec('PRAGMA foreign_keys = ON;');
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS farms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      code TEXT NOT NULL UNIQUE,
+      location TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -351,10 +361,42 @@ function migrateSchema(db) {
       throw err;
     }
   }
+
+  // Multi-farm migration: create default farm and backfill farm_id on existing records
+  let defaultFarm = db.prepare('SELECT id FROM farms ORDER BY id ASC LIMIT 1').get();
+  if (!defaultFarm) {
+    const ins = db
+      .prepare("INSERT INTO farms (name, code, location, notes, active) VALUES ('Main Farm', 'FARM-01', '', 'Primary poultry farm', 1)")
+      .run();
+    defaultFarm = { id: Number(ins.lastInsertRowid) };
+  }
+
+  const addFarmIdColumn = (table) => {
+    const cols = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    if (!cols.has('farm_id')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN farm_id INTEGER;`);
+    }
+  };
+  addFarmIdColumn('sheds');
+  addFarmIdColumn('users');
+  addFarmIdColumn('feed_stock_txns');
+  addFarmIdColumn('egg_sales');
+
+  db.prepare('UPDATE sheds SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+  db.prepare("UPDATE users SET farm_id = ? WHERE role = 'supervisor' AND farm_id IS NULL").run(defaultFarm.id);
+  db.prepare('UPDATE feed_stock_txns SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+  db.prepare('UPDATE egg_sales SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
 }
 
 function ensureHierarchySeeded(db) {
   const sup = db.prepare("SELECT id FROM users WHERE role = 'supervisor' ORDER BY id ASC LIMIT 1").get();
+  const defaultFarm = db.prepare('SELECT id FROM farms ORDER BY id ASC LIMIT 1').get();
+  if (defaultFarm) {
+    db.prepare('UPDATE sheds SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+    db.prepare("UPDATE users SET farm_id = ? WHERE role = 'supervisor' AND farm_id IS NULL").run(defaultFarm.id);
+    db.prepare('UPDATE feed_stock_txns SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+    db.prepare('UPDATE egg_sales SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+  }
   if (sup) {
     db.prepare("UPDATE users SET supervisor_id = ? WHERE role = 'worker' AND supervisor_id IS NULL").run(sup.id);
     const supAssignCount = db

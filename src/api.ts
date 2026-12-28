@@ -3,6 +3,7 @@ import type {
   DailyLog,
   DailyRatesResponse,
   EggStockResponse,
+  Farm,
   FeedCategory,
   FeedItem,
   FeedStockResponse,
@@ -57,9 +58,20 @@ export const api = {
       body: JSON.stringify({ current_password, new_password }),
     }),
 
+  // Farms (multi-farm)
+  getFarms: (includeInactive = false) =>
+    request<{ farms: Farm[] }>(`/api/farms?includeInactive=${includeInactive}`),
+  createFarm: (payload: { name: string; code: string; location?: string; notes?: string }) =>
+    request<{ farm: Farm }>('/api/farms', { method: 'POST', body: JSON.stringify(payload) }),
+  updateFarm: (id: number, payload: { name?: string; code?: string; location?: string; notes?: string; active?: boolean }) =>
+    request<{ farm: Farm }>(`/api/farms/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
   // Sheds
-  getSheds: (includeArchived = false) =>
-    request<{ sheds: Shed[] }>(`/api/sheds?includeArchived=${includeArchived}`),
+  getSheds: (includeArchived = false, farmId?: string) => {
+    const q = new URLSearchParams({ includeArchived: String(includeArchived) });
+    if (farmId && farmId !== 'all') q.set('farmId', farmId);
+    return request<{ sheds: Shed[] }>(`/api/sheds?${q.toString()}`);
+  },
   createShed: (payload: Record<string, unknown>) =>
     request<{ shed: Shed }>('/api/sheds', { method: 'POST', body: JSON.stringify(payload) }),
   updateShed: (id: number, payload: Record<string, unknown>) =>
@@ -80,8 +92,9 @@ export const api = {
     }),
 
   // Daily Logs
-  getLogs: (params: { shedId?: string; from?: string; to?: string; status?: string; mine?: boolean; limit?: number } = {}) => {
+  getLogs: (params: { farmId?: string; shedId?: string; from?: string; to?: string; status?: string; mine?: boolean; limit?: number } = {}) => {
     const q = new URLSearchParams();
+    if (params.farmId && params.farmId !== 'all') q.set('farmId', params.farmId);
     if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
     if (params.from) q.set('from', params.from);
     if (params.to) q.set('to', params.to);
@@ -103,8 +116,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ status, review_note }),
     }),
-  getExportCsvUrl: (params: { shedId?: string; from?: string; to?: string; status?: string } = {}) => {
+  getExportCsvUrl: (params: { farmId?: string; shedId?: string; from?: string; to?: string; status?: string } = {}) => {
     const q = new URLSearchParams();
+    if (params.farmId && params.farmId !== 'all') q.set('farmId', params.farmId);
     if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
     if (params.from) q.set('from', params.from);
     if (params.to) q.set('to', params.to);
@@ -113,8 +127,9 @@ export const api = {
   },
 
   // Vaccines
-  getVaccines: (params: { shedId?: string; filter?: string } = {}) => {
+  getVaccines: (params: { farmId?: string; shedId?: string; filter?: string } = {}) => {
     const q = new URLSearchParams();
+    if (params.farmId && params.farmId !== 'all') q.set('farmId', params.farmId);
     if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
     if (params.filter && params.filter !== 'all') q.set('filter', params.filter);
     return request<{ vaccines: VaccineSchedule[]; today: string }>(`/api/vaccines?${q.toString()}`);
@@ -138,8 +153,9 @@ export const api = {
     request<{ deleted: boolean }>(`/api/vaccines/${id}`, { method: 'DELETE' }),
 
   // Analytics
-  getAnalytics: (params: { from: string; to: string; shedId?: string }) => {
+  getAnalytics: (params: { from: string; to: string; shedId?: string; farmId?: string }) => {
     const q = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.farmId && params.farmId !== 'all') q.set('farmId', params.farmId);
     if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
     return request<AnalyticsResponse>(`/api/analytics?${q.toString()}`);
   },
@@ -158,7 +174,10 @@ export const api = {
     }),
 
   // Egg Stock
-  getEggStock: () => request<EggStockResponse>('/api/egg-stock'),
+  getEggStock: (farmId?: string) =>
+    request<EggStockResponse>(
+      `/api/egg-stock${farmId && farmId !== 'all' ? `?farmId=${encodeURIComponent(farmId)}` : ''}`
+    ),
 
   // Feed Catalog (Categories & Subcategories)
   getFeedCatalog: (includeInactive = false) =>
@@ -183,7 +202,10 @@ export const api = {
     }),
 
   // Feed & Stock
-  getFeedStock: () => request<FeedStockResponse>('/api/feed-stock'),
+  getFeedStock: (farmId?: string) =>
+    request<FeedStockResponse>(
+      `/api/feed-stock${farmId && farmId !== 'all' ? `?farmId=${encodeURIComponent(farmId)}` : ''}`
+    ),
   getMyFeedLoads: () =>
     request<{
       loads: Array<{
@@ -204,7 +226,10 @@ export const api = {
     request<{ deleted: boolean }>(`/api/feed-stock/${id}`, { method: 'DELETE' }),
 
   // Sales Register
-  getSales: () => request<SalesResponse>('/api/sales'),
+  getSales: (farmId?: string) =>
+    request<SalesResponse>(
+      `/api/sales${farmId && farmId !== 'all' ? `?farmId=${encodeURIComponent(farmId)}` : ''}`
+    ),
   createSale: (payload: Record<string, unknown>) =>
     request<{ id: number }>('/api/sales', { method: 'POST', body: JSON.stringify(payload) }),
   updateSaleStatus: (id: number, payment_status: 'paid' | 'pending') =>
@@ -216,10 +241,13 @@ export const api = {
     request<{ deleted: boolean }>(`/api/sales/${id}`, { method: 'DELETE' }),
 
   // Medicine Register
-  getMedicines: (shedId?: string) =>
-    request<{ medicines: MedicineLog[]; total_cost: number }>(
-      `/api/medicines${shedId && shedId !== 'all' ? `?shedId=${encodeURIComponent(shedId)}` : ''}`
-    ),
+  getMedicines: (shedId?: string, farmId?: string) => {
+    const q = new URLSearchParams();
+    if (farmId && farmId !== 'all') q.set('farmId', farmId);
+    if (shedId && shedId !== 'all') q.set('shedId', shedId);
+    const qs = q.toString();
+    return request<{ medicines: MedicineLog[]; total_cost: number }>(`/api/medicines${qs ? `?${qs}` : ''}`);
+  },
   createMedicine: (payload: Record<string, unknown>) =>
     request<{ id: number }>('/api/medicines', { method: 'POST', body: JSON.stringify(payload) }),
   deleteMedicine: (id: number) =>
@@ -240,8 +268,9 @@ export const api = {
   getBackupJsonUrl: () => '/api/backup.json',
 
   // Daily Rates & Profit (Owner)
-  getDailyRates: (params: { from: string; to: string; shedId?: string }) => {
+  getDailyRates: (params: { from: string; to: string; shedId?: string; farmId?: string }) => {
     const q = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.farmId && params.farmId !== 'all') q.set('farmId', params.farmId);
     if (params.shedId && params.shedId !== 'all') q.set('shedId', params.shedId);
     return request<DailyRatesResponse>(`/api/daily-rates?${q.toString()}`);
   },

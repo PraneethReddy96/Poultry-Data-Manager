@@ -93,8 +93,31 @@ function removePhotoFile(fileName) {
 
 const requireAuth = createAuthMiddleware(db);
 
-function canAccessShed(_user, _shedId) {
-  return true;
+function getDefaultFarmId() {
+  const row = db.prepare('SELECT id FROM farms WHERE active = 1 ORDER BY id ASC LIMIT 1').get()
+    || db.prepare('SELECT id FROM farms ORDER BY id ASC LIMIT 1').get();
+  return row ? row.id : null;
+}
+
+function resolveFarmId(user, requestedFarmId) {
+  if (user.role === 'supervisor') return user.farm_id ?? null;
+  if (requestedFarmId && requestedFarmId !== 'all') {
+    const num = Number(requestedFarmId);
+    return Number.isNaN(num) || num <= 0 ? null : num;
+  }
+  return null;
+}
+
+function canAccessShed(user, shedId) {
+  if (user.role === 'owner') return true;
+  const shed = db.prepare('SELECT farm_id FROM sheds WHERE id = ?').get(Number(shedId));
+  return Boolean(shed && user.farm_id != null && shed.farm_id === user.farm_id);
+}
+
+function canAccessFeedTxn(user, txnId) {
+  if (user.role === 'owner') return true;
+  const txn = db.prepare('SELECT farm_id FROM feed_stock_txns WHERE id = ?').get(Number(txnId));
+  return Boolean(txn && user.farm_id != null && txn.farm_id === user.farm_id);
 }
 
 function generateTempPassword() {
@@ -217,8 +240,15 @@ function getShedWithStats(shed, today) {
     )
     .all(shed.id);
 
+  const farm = shed.farm_id
+    ? db.prepare('SELECT id, name, code FROM farms WHERE id = ?').get(shed.farm_id)
+    : null;
+
   return {
     ...shed,
+    farm_id: shed.farm_id ?? null,
+    farm_name: farm?.name || null,
+    farm_code: farm?.code || null,
     live_birds: liveBirds,
     total_mortality: totalMort,
     total_culling: totalCull,
@@ -285,10 +315,18 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(400).json({ error: 'Email / phone and password are required.' });
   }
   const user = db
-    .prepare("SELECT * FROM users WHERE LOWER(email) = ? OR (phone != '' AND phone = ?)")
+    .prepare(
+      `SELECT u.*, f.name AS farm_name, f.code AS farm_code
+       FROM users u
+       LEFT JOIN farms f ON f.id = u.farm_id
+       WHERE LOWER(u.email) = ? OR (u.phone != '' AND u.phone = ?)`
+    )
     .get(lower, identifier);
   if (!user || !user.active || user.role === 'worker' || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid login credentials.' });
+  }
+  if (user.role === 'supervisor' && !user.farm_id) {
+    return res.status(403).json({ error: 'No farm is assigned to this supervisor account. Contact the owner.' });
   }
 
   const token = generateSessionToken();
@@ -315,6 +353,9 @@ app.post('/api/auth/login', (req, res) => {
       active: Boolean(user.active),
       supervisor_id: user.supervisor_id ?? null,
       must_change_password: Boolean(user.must_change_password),
+      farm_id: user.farm_id ?? null,
+      farm_name: user.farm_name || null,
+      farm_code: user.farm_code || null,
       assignedShedIds,
     },
   });
@@ -365,18 +406,132 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.user, today: toLocalDateStr() });
 });
 
+// ================= FARMS (MULTI-FARM, OWNER ONLY) =================
+app.get('/api/farms', requireAuth, (req, res) => {
+  const today = toLocalDateStr();
+  const includeInactive = req.query.includeInactive === 'true' && req.user.role === 'owner';
+  const rows =
+    req.user.role === 'supervisor'
+      ? db.prepare('SELECT * FROM farms WHERE id = ?').all(req.user.farm_id ?? -1)
+      : includeInactive
+      ? db.prepare('SELECT * FROM farms ORDER BY active DESC, id ASC').all()
+      : db.prepare('SELECT * FROM farms WHERE active = 1 ORDER BY id ASC').all();
+
+  const farms = rows.map((f) => {
+    const sheds = db
+      .prepare("SELECT id, initial_birds, status FROM sheds WHERE farm_id = ? AND status != 'archived'")
+      .all(f.id);
+    let liveBirds = 0;
+    let missingToday = 0;
+    let todayGood = 0;
+    let todayBroken = 0;
+    let todayFeed = 0;
+    for (const s of sheds) {
+      const cum = db
+        .prepare('SELECT COALESCE(SUM(mortality), 0) AS m, COALESCE(SUM(culling), 0) AS c FROM daily_logs WHERE shed_id = ?')
+        .get(s.id);
+      liveBirds += Math.max(0, s.initial_birds - (cum?.m ?? 0) - (cum?.c ?? 0));
+      if (s.status === 'active') {
+        const tl = db
+          .prepare('SELECT eggs_good, eggs_broken, feed_kg FROM daily_logs WHERE shed_id = ? AND log_date = ?')
+          .get(s.id, today);
+        if (!tl) missingToday++;
+        else {
+          todayGood += tl.eggs_good;
+          todayBroken += tl.eggs_broken;
+          todayFeed += tl.feed_kg;
+        }
+      }
+    }
+    const supCount = db
+      .prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'supervisor' AND active = 1 AND farm_id = ?")
+      .get(f.id).cnt;
+    return {
+      ...f,
+      active: Boolean(f.active),
+      shed_count: sheds.length,
+      live_birds: liveBirds,
+      supervisor_count: supCount,
+      missing_today: missingToday,
+      today_eggs_trays: Number((todayGood / 30).toFixed(1)),
+      today_damage_eggs: todayBroken,
+      today_feed_kg: Number(todayFeed.toFixed(1)),
+    };
+  });
+  res.json({ farms });
+});
+
+app.post('/api/farms', requireAuth, requireRole('owner'), (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const location = String(req.body?.location || '').trim();
+  const notes = String(req.body?.notes || '').trim();
+  if (!name || !code) {
+    return res.status(400).json({ error: 'Farm name and code are required.' });
+  }
+  const dup = db.prepare('SELECT id FROM farms WHERE UPPER(code) = ?').get(code);
+  if (dup) {
+    return res.status(409).json({ error: `Farm code "${code}" already exists.` });
+  }
+  const info = db
+    .prepare('INSERT INTO farms (name, code, location, notes, active) VALUES (?, ?, ?, ?, 1)')
+    .run(name, code, location, notes);
+  const created = db.prepare('SELECT * FROM farms WHERE id = ?').get(Number(info.lastInsertRowid));
+  res.status(201).json({ farm: { ...created, active: Boolean(created.active) } });
+});
+
+app.put('/api/farms/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const farmId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM farms WHERE id = ?').get(farmId);
+  if (!existing) return res.status(404).json({ error: 'Farm not found.' });
+
+  const name = req.body?.name != null ? String(req.body.name).trim() : existing.name;
+  const code = req.body?.code != null ? String(req.body.code).trim().toUpperCase() : existing.code;
+  const location = req.body?.location != null ? String(req.body.location).trim() : existing.location;
+  const notes = req.body?.notes != null ? String(req.body.notes).trim() : existing.notes;
+  const active = req.body?.active != null ? (req.body.active ? 1 : 0) : existing.active;
+  if (!name || !code) {
+    return res.status(400).json({ error: 'Farm name and code are required.' });
+  }
+  const dup = db.prepare('SELECT id FROM farms WHERE UPPER(code) = ? AND id != ?').get(code, farmId);
+  if (dup) {
+    return res.status(409).json({ error: `Farm code "${code}" is already in use.` });
+  }
+  db.prepare('UPDATE farms SET name = ?, code = ?, location = ?, notes = ?, active = ? WHERE id = ?').run(
+    name,
+    code,
+    location,
+    notes,
+    active,
+    farmId
+  );
+  const updated = db.prepare('SELECT * FROM farms WHERE id = ?').get(farmId);
+  res.json({ farm: { ...updated, active: Boolean(updated.active) } });
+});
+
 // ================= SHEDS =================
 app.get('/api/sheds', requireAuth, (req, res) => {
   const today = toLocalDateStr();
   const includeArchived = req.query.includeArchived === 'true' && req.user.role === 'owner';
-  const rows = includeArchived
-    ? db.prepare('SELECT * FROM sheds ORDER BY code ASC, name ASC').all()
-    : db.prepare("SELECT * FROM sheds WHERE status != 'archived' ORDER BY code ASC, name ASC").all();
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const conds = [];
+  const params = [];
+  if (!includeArchived) conds.push("status != 'archived'");
+  if (farmId != null) {
+    conds.push('farm_id = ?');
+    params.push(farmId);
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+  const rows = db.prepare(`SELECT * FROM sheds ${where} ORDER BY farm_id ASC, code ASC, name ASC`).all(...params);
 
   res.json({ sheds: rows.map((s) => getShedWithStats(s, today)) });
 });
 
 app.post('/api/sheds', requireAuth, requireRole('owner'), (req, res) => {
+  const farmId = req.body?.farm_id ? Number(req.body.farm_id) : getDefaultFarmId();
+  if (!farmId || !db.prepare('SELECT id FROM farms WHERE id = ?').get(farmId)) {
+    return res.status(400).json({ error: 'Please select a valid farm.' });
+  }
   const code = String(req.body?.code || '').trim().toUpperCase();
   const name = String(req.body?.name || '').trim();
   const capacity = Math.max(0, Number(req.body?.capacity || 0));
@@ -393,15 +548,15 @@ app.post('/api/sheds', requireAuth, requireRole('owner'), (req, res) => {
   }
   const existing = db.prepare('SELECT id FROM sheds WHERE UPPER(code) = ?').get(code);
   if (existing) {
-    return res.status(409).json({ error: `Shed code "${code}" already exists.` });
+    return res.status(409).json({ error: `Shed code "${code}" already exists. Try a unique code like F2-SH-01.` });
   }
 
   const result = db
     .prepare(
-      `INSERT INTO sheds (code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO sheds (farm_id, code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes);
+    .run(farmId, code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes);
 
   const shedId = Number(result.lastInsertRowid);
   const assignStmt = db.prepare('INSERT OR IGNORE INTO shed_assignments (shed_id, user_id) VALUES (?, ?)');
@@ -418,6 +573,10 @@ app.put('/api/sheds/:id', requireAuth, requireRole('owner'), (req, res) => {
   const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
   if (!existing) return res.status(404).json({ error: 'Shed not found.' });
 
+  const farmId =
+    req.body?.farm_id != null && db.prepare('SELECT id FROM farms WHERE id = ?').get(Number(req.body.farm_id))
+      ? Number(req.body.farm_id)
+      : existing.farm_id;
   const code = req.body?.code != null ? String(req.body.code).trim().toUpperCase() : existing.code;
   const name = req.body?.name != null ? String(req.body.name).trim() : existing.name;
   const capacity = req.body?.capacity != null ? Math.max(0, Number(req.body.capacity)) : existing.capacity;
@@ -440,10 +599,10 @@ app.put('/api/sheds/:id', requireAuth, requireRole('owner'), (req, res) => {
 
   db.prepare(
     `UPDATE sheds
-     SET code = ?, name = ?, capacity = ?, initial_birds = ?, bird_type = ?, breed = ?,
+     SET farm_id = ?, code = ?, name = ?, capacity = ?, initial_birds = ?, bird_type = ?, breed = ?,
          placement_date = ?, status = ?, notes = ?
      WHERE id = ?`
-  ).run(code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes, shedId);
+  ).run(farmId, code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes, shedId);
 
   if (Array.isArray(req.body?.worker_ids)) {
     db.prepare('DELETE FROM shed_assignments WHERE shed_id = ?').run(shedId);
@@ -475,6 +634,9 @@ app.post('/api/sheds/:id/set-age', requireAuth, requireRole('supervisor', 'owner
   const shedId = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
   if (!existing) return res.status(404).json({ error: 'Shed not found.' });
+  if (!canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'You cannot modify sheds belonging to another farm.' });
+  }
 
   const ageDays = Math.max(0, Math.round(Number(req.body?.age_days ?? -1)));
   if (Number.isNaN(ageDays) || ageDays < 0) {
@@ -497,6 +659,9 @@ app.post('/api/sheds/:id/cull', requireAuth, requireRole('supervisor', 'owner'),
   const shedId = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
   if (!existing) return res.status(404).json({ error: 'Shed not found.' });
+  if (!canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'You cannot modify sheds belonging to another farm.' });
+  }
 
   const clear = Boolean(req.body?.clear);
   const culledDate = clear ? null : String(req.body?.culled_date || toLocalDateStr()).trim();
@@ -511,7 +676,11 @@ app.post('/api/sheds/:id/cull', requireAuth, requireRole('supervisor', 'owner'),
 // ================= DAILY LOGS =================
 app.get('/api/logs/today-status', requireAuth, requireRole('supervisor', 'owner'), (req, res) => {
   const date = String(req.query.date || toLocalDateStr());
-  const sheds = db.prepare("SELECT * FROM sheds WHERE status = 'active' ORDER BY code ASC, name ASC").all();
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const sheds =
+    farmId != null
+      ? db.prepare("SELECT * FROM sheds WHERE status = 'active' AND farm_id = ? ORDER BY code ASC, name ASC").all(farmId)
+      : db.prepare("SELECT * FROM sheds WHERE status = 'active' ORDER BY farm_id ASC, code ASC, name ASC").all();
   const items = sheds.map((shed) => {
     const log = db
       .prepare(
@@ -553,9 +722,14 @@ app.get('/api/logs/today-status', requireAuth, requireRole('supervisor', 'owner'
 
 app.get('/api/logs', requireAuth, (req, res) => {
   const { shedId, from, to, status, mine } = req.query;
+  const farmId = resolveFarmId(req.user, req.query.farmId);
   const conditions = [];
   const params = [];
 
+  if (farmId != null) {
+    conditions.push('s.farm_id = ?');
+    params.push(farmId);
+  }
   if (req.user.role === 'worker' && mine === 'true') {
     conditions.push('l.submitted_by = ?');
     params.push(req.user.id);
@@ -583,11 +757,13 @@ app.get('/api/logs', requireAuth, (req, res) => {
   const logs = db
     .prepare(
       `SELECT l.*,
-              s.code AS shed_code, s.name AS shed_name,
+              s.code AS shed_code, s.name AS shed_name, s.farm_id,
+              f.name AS farm_name, f.code AS farm_code,
               u.name AS submitted_by_name,
               rv.name AS reviewed_by_name
        FROM daily_logs l
        JOIN sheds s ON s.id = l.shed_id
+       LEFT JOIN farms f ON f.id = s.farm_id
        LEFT JOIN users u ON u.id = l.submitted_by
        LEFT JOIN users rv ON rv.id = l.reviewed_by
        ${where}
@@ -601,8 +777,14 @@ app.get('/api/logs', requireAuth, (req, res) => {
 
 app.get('/api/logs/export.csv', requireAuth, requireRole('supervisor', 'owner'), (req, res) => {
   const { shedId, from, to, status } = req.query;
+  const farmId = resolveFarmId(req.user, req.query.farmId);
   const conditions = [];
   const params = [];
+
+  if (farmId != null) {
+    conditions.push('s.farm_id = ?');
+    params.push(farmId);
+  }
 
   if (shedId && shedId !== 'all') {
     conditions.push('l.shed_id = ?');
@@ -1068,9 +1250,14 @@ app.post('/api/logs/:id/review', requireAuth, requireRole('supervisor', 'owner')
 app.get('/api/vaccines', requireAuth, (req, res) => {
   const today = toLocalDateStr();
   const { shedId, filter } = req.query;
+  const farmId = resolveFarmId(req.user, req.query.farmId);
   const conditions = [];
   const params = [];
 
+  if (farmId != null) {
+    conditions.push('s.farm_id = ?');
+    params.push(farmId);
+  }
   if (shedId && shedId !== 'all') {
     conditions.push('v.shed_id = ?');
     params.push(Number(shedId));
@@ -1233,9 +1420,11 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
   const today = toLocalDateStr();
   const to = String(req.query.to || today);
   const from = String(req.query.from || addDays(to, -29));
+  const farmId = resolveFarmId(req.user, req.query.farmId);
   const shedId = req.query.shedId && req.query.shedId !== 'all' ? Number(req.query.shedId) : null;
 
-  const allSheds = db.prepare("SELECT * FROM sheds WHERE status != 'archived' ORDER BY code ASC").all();
+  const everyShed = db.prepare("SELECT * FROM sheds WHERE status != 'archived' ORDER BY farm_id ASC, code ASC").all();
+  const allSheds = farmId != null ? everyShed.filter((s) => s.farm_id === farmId) : everyShed;
   const targetSheds = shedId ? allSheds.filter((s) => s.id === shedId) : allSheds;
   const targetShedIds = targetSheds.map((s) => s.id);
 
@@ -1525,6 +1714,48 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
     dailyTrend,
     shedComparison,
     feedByType,
+    farmComparison: (() => {
+      if (req.user.role !== 'owner') return [];
+      const allFarms = db.prepare('SELECT id, name, code, location FROM farms WHERE active = 1 ORDER BY id ASC').all();
+      return allFarms.map((f) => {
+        const fSheds = everyShed.filter((s) => s.farm_id === f.id);
+        const fShedIds = fSheds.map((s) => s.id);
+        let fLive = 0;
+        let fMissing = 0;
+        for (const s of fSheds) {
+          const cum = db.prepare('SELECT COALESCE(SUM(mortality), 0) AS m, COALESCE(SUM(culling), 0) AS c FROM daily_logs WHERE shed_id = ?').get(s.id);
+          fLive += Math.max(0, s.initial_birds - (cum?.m ?? 0) - (cum?.c ?? 0));
+          if (s.status === 'active' && !db.prepare('SELECT 1 FROM daily_logs WHERE shed_id = ? AND log_date = ?').get(s.id, today)) fMissing++;
+        }
+        const fProf = buildDailyProfitData({ targetShedIds: fShedIds, from, to });
+        const fTrays = Number(fProf.dailyRows.reduce((a, r) => a + r.eggs_trays, 0).toFixed(1));
+        const fGood = fProf.dailyRows.reduce((a, r) => a + r.eggs_good, 0);
+        const fBroken = fProf.dailyRows.reduce((a, r) => a + r.eggs_broken, 0);
+        const fFeed = Number(fProf.dailyRows.reduce((a, r) => a + r.feed_kg, 0).toFixed(1));
+        const fRev = Number(fProf.dailyRows.reduce((a, r) => a + r.egg_revenue, 0).toFixed(2));
+        const fCost = Number(fProf.dailyRows.reduce((a, r) => a + r.feed_cost, 0).toFixed(2));
+        const fDaysLogged = fShedIds.length > 0
+          ? db.prepare(`SELECT COUNT(*) AS cnt FROM daily_logs WHERE shed_id IN (${fShedIds.map(() => '?').join(',')}) AND log_date >= ? AND log_date <= ?`).get(...fShedIds, from, to).cnt
+          : 0;
+        const avgBirdDays = fSheds.length > 0 ? fLive * (fDaysLogged / fSheds.length) : 0;
+        return {
+          farm_id: f.id,
+          code: f.code,
+          name: f.name,
+          location: f.location || '',
+          shed_count: fSheds.length,
+          live_birds: fLive,
+          missing_today: fMissing,
+          eggs_trays: fTrays,
+          damage_eggs: fBroken,
+          feed_kg: fFeed,
+          lay_rate_pct: avgBirdDays > 0 ? Number((((fGood + fBroken) / avgBirdDays) * 100).toFixed(1)) : 0,
+          egg_revenue: fRev,
+          feed_cost: fCost,
+          net_profit: Number((fRev - fCost).toFixed(2)),
+        };
+      });
+    })(),
   });
 });
 
@@ -1763,10 +1994,12 @@ app.get('/api/daily-rates', requireAuth, requireRole('owner'), (req, res) => {
   const to = String(req.query.to || today);
   const from = String(req.query.from || addDays(to, -29));
   const shedId = req.query.shedId && req.query.shedId !== 'all' ? Number(req.query.shedId) : null;
-  const allSheds = db.prepare("SELECT id FROM sheds WHERE status != 'archived'").all();
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const everyShed = db.prepare("SELECT id, farm_id FROM sheds WHERE status != 'archived'").all();
+  const allSheds = farmId != null ? everyShed.filter((s) => s.farm_id === farmId) : everyShed;
   const targetShedIds = shedId ? allSheds.filter((s) => s.id === shedId).map((s) => s.id) : allSheds.map((s) => s.id);
   const result = buildDailyProfitData({ targetShedIds, from, to });
-  res.json({ range: { from, to, shedId: shedId || 'all' }, ...result });
+  res.json({ range: { from, to, shedId: shedId || 'all', farmId: farmId ?? 'all' }, ...result });
 });
 
 app.put('/api/daily-rates/:date', requireAuth, requireRole('owner'), (req, res) => {
@@ -1819,35 +2052,23 @@ app.put('/api/feed-item-rates', requireAuth, requireRole('owner'), (req, res) =>
 });
 
 // ================= EGG STOCK =================
-app.get('/api/egg-stock', requireAuth, requireRole('owner', 'supervisor'), (_req, res) => {
-  const prodTotals = db
-    .prepare(
-      'SELECT COALESCE(SUM(eggs_good), 0) AS good_eggs, COALESCE(SUM(eggs_broken), 0) AS broken_eggs, COALESCE(SUM(eggs_sold), 0) AS log_sold FROM daily_logs'
-    )
-    .get();
-  const extraSold = db.prepare('SELECT COALESCE(SUM(quantity_eggs), 0) AS total FROM egg_sales').get().total;
+app.get('/api/egg-stock', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const prodTotals = farmId != null
+    ? db.prepare('SELECT COALESCE(SUM(l.eggs_good), 0) AS good_eggs, COALESCE(SUM(l.eggs_broken), 0) AS broken_eggs, COALESCE(SUM(l.eggs_sold), 0) AS log_sold FROM daily_logs l JOIN sheds s ON s.id = l.shed_id WHERE s.farm_id = ?').get(farmId)
+    : db.prepare('SELECT COALESCE(SUM(eggs_good), 0) AS good_eggs, COALESCE(SUM(eggs_broken), 0) AS broken_eggs, COALESCE(SUM(eggs_sold), 0) AS log_sold FROM daily_logs').get();
+  const extraSold = farmId != null
+    ? db.prepare('SELECT COALESCE(SUM(quantity_eggs), 0) AS total FROM egg_sales WHERE farm_id = ?').get(farmId).total
+    : db.prepare('SELECT COALESCE(SUM(quantity_eggs), 0) AS total FROM egg_sales').get().total;
   const totalSold = (prodTotals.log_sold ?? 0) + (extraSold ?? 0);
   const currentStock = (prodTotals.good_eggs ?? 0) - totalSold;
 
-  const dailyProd = db
-    .prepare(
-      `SELECT log_date AS date,
-              SUM(eggs_good) AS good_eggs,
-              SUM(eggs_broken) AS broken_eggs,
-              SUM(eggs_sold) AS log_sold
-       FROM daily_logs
-       GROUP BY log_date
-       ORDER BY log_date DESC
-       LIMIT 60`
-    )
-    .all();
-  const dailyExtraSales = db
-    .prepare(
-      `SELECT sale_date AS date, SUM(quantity_eggs) AS extra_sold
-       FROM egg_sales
-       GROUP BY sale_date`
-    )
-    .all();
+  const dailyProd = farmId != null
+    ? db.prepare('SELECT l.log_date AS date, SUM(l.eggs_good) AS good_eggs, SUM(l.eggs_broken) AS broken_eggs, SUM(l.eggs_sold) AS log_sold FROM daily_logs l JOIN sheds s ON s.id = l.shed_id WHERE s.farm_id = ? GROUP BY l.log_date ORDER BY l.log_date DESC LIMIT 60').all(farmId)
+    : db.prepare('SELECT log_date AS date, SUM(eggs_good) AS good_eggs, SUM(eggs_broken) AS broken_eggs, SUM(eggs_sold) AS log_sold FROM daily_logs GROUP BY log_date ORDER BY log_date DESC LIMIT 60').all();
+  const dailyExtraSales = farmId != null
+    ? db.prepare('SELECT sale_date AS date, SUM(quantity_eggs) AS extra_sold FROM egg_sales WHERE farm_id = ? GROUP BY sale_date').all(farmId)
+    : db.prepare('SELECT sale_date AS date, SUM(quantity_eggs) AS extra_sold FROM egg_sales GROUP BY sale_date').all();
   const extraByDate = new Map(dailyExtraSales.map((r) => [r.date, r.extra_sold]));
   const dateSet = new Set([...dailyProd.map((r) => r.date), ...dailyExtraSales.map((r) => r.date)]);
   const prodByDate = new Map(dailyProd.map((r) => [r.date, r]));
@@ -1984,47 +2205,57 @@ app.delete('/api/feed-items/:id', requireAuth, requireRole('owner'), (req, res) 
 });
 
 // ================= FEED & STOCK =================
-app.get('/api/feed-stock', requireAuth, requireRole('owner', 'supervisor'), (_req, res) => {
-  const txns = db
-    .prepare(
-      `SELECT t.*, s.code AS shed_code, u.name AS created_by_name,
-              COALESCE(i.name, t.feed_type) AS item_name,
-              COALESCE(c.name, '') AS category_name
-       FROM feed_stock_txns t
-       LEFT JOIN sheds s ON s.id = t.shed_id
-       LEFT JOIN users u ON u.id = t.created_by
-       LEFT JOIN feed_items i ON i.id = t.feed_item_id
-       LEFT JOIN feed_categories c ON c.id = i.category_id
-       ORDER BY t.txn_date DESC, t.id DESC
-       LIMIT 100`
-    )
-    .all();
+app.get('/api/feed-stock', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const txns = farmId != null
+    ? db
+        .prepare(
+          `SELECT t.*, s.code AS shed_code, f.name AS farm_name, f.code AS farm_code, u.name AS created_by_name,
+                  COALESCE(i.name, t.feed_type) AS item_name,
+                  COALESCE(c.name, '') AS category_name
+           FROM feed_stock_txns t
+           LEFT JOIN sheds s ON s.id = t.shed_id
+           LEFT JOIN farms f ON f.id = t.farm_id
+           LEFT JOIN users u ON u.id = t.created_by
+           LEFT JOIN feed_items i ON i.id = t.feed_item_id
+           LEFT JOIN feed_categories c ON c.id = i.category_id
+           WHERE t.farm_id = ?
+           ORDER BY t.txn_date DESC, t.id DESC
+           LIMIT 100`
+        )
+        .all(farmId)
+    : db
+        .prepare(
+          `SELECT t.*, s.code AS shed_code, f.name AS farm_name, f.code AS farm_code, u.name AS created_by_name,
+                  COALESCE(i.name, t.feed_type) AS item_name,
+                  COALESCE(c.name, '') AS category_name
+           FROM feed_stock_txns t
+           LEFT JOIN sheds s ON s.id = t.shed_id
+           LEFT JOIN farms f ON f.id = t.farm_id
+           LEFT JOIN users u ON u.id = t.created_by
+           LEFT JOIN feed_items i ON i.id = t.feed_item_id
+           LEFT JOIN feed_categories c ON c.id = i.category_id
+           ORDER BY t.txn_date DESC, t.id DESC
+           LIMIT 100`
+        )
+        .all();
 
-  const totalIn = db
-    .prepare('SELECT COALESCE(SUM(quantity_kg), 0) AS total FROM feed_stock_txns')
-    .get().total;
-  const totalUsed = db
-    .prepare('SELECT COALESCE(SUM(feed_kg), 0) AS total FROM daily_logs')
-    .get().total;
-  const totalCost = db
-    .prepare("SELECT COALESCE(SUM(quantity_kg * cost_per_kg), 0) AS total FROM feed_stock_txns WHERE txn_type = 'in'")
-    .get().total;
+  const totalIn = farmId != null
+    ? db.prepare('SELECT COALESCE(SUM(quantity_kg), 0) AS total FROM feed_stock_txns WHERE farm_id = ?').get(farmId).total
+    : db.prepare('SELECT COALESCE(SUM(quantity_kg), 0) AS total FROM feed_stock_txns').get().total;
+  const totalUsed = farmId != null
+    ? db.prepare('SELECT COALESCE(SUM(l.feed_kg), 0) AS total FROM daily_logs l JOIN sheds s ON s.id = l.shed_id WHERE s.farm_id = ?').get(farmId).total
+    : db.prepare('SELECT COALESCE(SUM(feed_kg), 0) AS total FROM daily_logs').get().total;
+  const totalCost = farmId != null
+    ? db.prepare("SELECT COALESCE(SUM(quantity_kg * cost_per_kg), 0) AS total FROM feed_stock_txns WHERE txn_type = 'in' AND farm_id = ?").get(farmId).total
+    : db.prepare("SELECT COALESCE(SUM(quantity_kg * cost_per_kg), 0) AS total FROM feed_stock_txns WHERE txn_type = 'in'").get().total;
 
-  const inByItem = db
-    .prepare(
-      `SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg
-       FROM feed_stock_txns
-       WHERE feed_item_id IS NOT NULL
-       GROUP BY feed_item_id`
-    )
-    .all();
-  const usedByItem = db
-    .prepare(
-      `SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg
-       FROM daily_log_feeds
-       GROUP BY feed_item_id`
-    )
-    .all();
+  const inByItem = farmId != null
+    ? db.prepare('SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg FROM feed_stock_txns WHERE feed_item_id IS NOT NULL AND farm_id = ? GROUP BY feed_item_id').all(farmId)
+    : db.prepare('SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg FROM feed_stock_txns WHERE feed_item_id IS NOT NULL GROUP BY feed_item_id').all();
+  const usedByItem = farmId != null
+    ? db.prepare('SELECT df.feed_item_id, COALESCE(SUM(df.quantity_kg), 0) AS kg FROM daily_log_feeds df JOIN daily_logs l ON l.id = df.log_id JOIN sheds s ON s.id = l.shed_id WHERE s.farm_id = ? GROUP BY df.feed_item_id').all(farmId)
+    : db.prepare('SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg FROM daily_log_feeds GROUP BY feed_item_id').all();
 
   const inMap = new Map(inByItem.map((r) => [r.feed_item_id, r.kg]));
   const usedMap = new Map(usedByItem.map((r) => [r.feed_item_id, r.kg]));
@@ -2094,6 +2325,17 @@ app.post('/api/feed-stock', requireAuth, (req, res) => {
   const supplier = String(req.body?.supplier || '').trim();
   const notes = String(req.body?.notes || '').trim();
   const shedId = req.body?.shed_id ? Number(req.body.shed_id) : null;
+  if (shedId && !canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'You cannot record feed for another farm.' });
+  }
+  const farmId =
+    req.user.role === 'supervisor'
+      ? req.user.farm_id
+      : req.body?.farm_id
+      ? Number(req.body.farm_id)
+      : shedId
+      ? db.prepare('SELECT farm_id FROM sheds WHERE id = ?').get(shedId)?.farm_id ?? getDefaultFarmId()
+      : getDefaultFarmId();
 
   if (Number.isNaN(quantityKg) || quantityKg === 0 || (txnType === 'in' && quantityKg < 0)) {
     return res.status(400).json({ error: 'Enter a valid feed quantity in kg.' });
@@ -2110,10 +2352,10 @@ app.post('/api/feed-stock', requireAuth, (req, res) => {
 
   const info = db
     .prepare(
-      `INSERT INTO feed_stock_txns (txn_date, shed_id, txn_type, feed_type, feed_item_id, quantity_kg, cost_per_kg, supplier, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO feed_stock_txns (farm_id, txn_date, shed_id, txn_type, feed_type, feed_item_id, quantity_kg, cost_per_kg, supplier, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(txnDate, shedId, txnType, feedType, feedItemId, quantityKg, costPerKg, supplier, notes, req.user.id);
+    .run(farmId, txnDate, shedId, txnType, feedType, feedItemId, quantityKg, costPerKg, supplier, notes, req.user.id);
 
   const row = db
     .prepare(
@@ -2146,32 +2388,60 @@ app.delete('/api/feed-stock/:id', requireAuth, requireRole('owner'), (req, res) 
 });
 
 // ================= SALES REGISTER =================
-app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (_req, res) => {
-  const standalone = db
-    .prepare(
-      `SELECT e.id, 'sale' AS source, e.sale_date AS date, e.shed_id,
-              s.code AS shed_code, e.quantity_eggs, e.rate_per_egg, e.total_amount,
-              e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name
-       FROM egg_sales e
-       LEFT JOIN sheds s ON s.id = e.shed_id
-       LEFT JOIN users u ON u.id = e.recorded_by
-       ORDER BY e.sale_date DESC, e.id DESC`
-    )
-    .all();
+app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const standalone = farmId != null
+    ? db
+        .prepare(
+          `SELECT e.id, 'sale' AS source, e.sale_date AS date, e.shed_id,
+                  s.code AS shed_code, e.quantity_eggs, e.rate_per_egg, e.total_amount,
+                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name
+           FROM egg_sales e
+           LEFT JOIN sheds s ON s.id = e.shed_id
+           LEFT JOIN users u ON u.id = e.recorded_by
+           WHERE e.farm_id = ?
+           ORDER BY e.sale_date DESC, e.id DESC`
+        )
+        .all(farmId)
+    : db
+        .prepare(
+          `SELECT e.id, 'sale' AS source, e.sale_date AS date, e.shed_id,
+                  s.code AS shed_code, e.quantity_eggs, e.rate_per_egg, e.total_amount,
+                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name
+           FROM egg_sales e
+           LEFT JOIN sheds s ON s.id = e.shed_id
+           LEFT JOIN users u ON u.id = e.recorded_by
+           ORDER BY e.sale_date DESC, e.id DESC`
+        )
+        .all();
 
-  const fromLogs = db
-    .prepare(
-      `SELECT l.id, 'daily_log' AS source, l.log_date AS date, l.shed_id,
-              s.code AS shed_code, l.eggs_sold AS quantity_eggs, l.sale_rate AS rate_per_egg,
-              l.sales_value AS total_amount, l.buyer_name, 'paid' AS payment_status,
-              l.notes, u.name AS recorded_by_name
-       FROM daily_logs l
-       JOIN sheds s ON s.id = l.shed_id
-       LEFT JOIN users u ON u.id = l.submitted_by
-       WHERE l.eggs_sold > 0
-       ORDER BY l.log_date DESC, l.id DESC`
-    )
-    .all();
+  const fromLogs = farmId != null
+    ? db
+        .prepare(
+          `SELECT l.id, 'daily_log' AS source, l.log_date AS date, l.shed_id,
+                  s.code AS shed_code, l.eggs_sold AS quantity_eggs, l.sale_rate AS rate_per_egg,
+                  l.sales_value AS total_amount, l.buyer_name, 'paid' AS payment_status,
+                  l.notes, u.name AS recorded_by_name
+           FROM daily_logs l
+           JOIN sheds s ON s.id = l.shed_id
+           LEFT JOIN users u ON u.id = l.submitted_by
+           WHERE l.eggs_sold > 0 AND s.farm_id = ?
+           ORDER BY l.log_date DESC, l.id DESC`
+        )
+        .all(farmId)
+    : db
+        .prepare(
+          `SELECT l.id, 'daily_log' AS source, l.log_date AS date, l.shed_id,
+                  s.code AS shed_code, l.eggs_sold AS quantity_eggs, l.sale_rate AS rate_per_egg,
+                  l.sales_value AS total_amount, l.buyer_name, 'paid' AS payment_status,
+                  l.notes, u.name AS recorded_by_name
+           FROM daily_logs l
+           JOIN sheds s ON s.id = l.shed_id
+           LEFT JOIN users u ON u.id = l.submitted_by
+           WHERE l.eggs_sold > 0
+           ORDER BY l.log_date DESC, l.id DESC`
+        )
+        .all();
 
   const combined = [...standalone, ...fromLogs].sort((a, b) => b.date.localeCompare(a.date));
   const totalEggs = combined.reduce((s, r) => s + (r.quantity_eggs || 0), 0);
@@ -2194,6 +2464,17 @@ app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (_req, re
 app.post('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
   const saleDate = String(req.body?.sale_date || toLocalDateStr()).trim();
   const shedId = req.body?.shed_id ? Number(req.body.shed_id) : null;
+  if (shedId && !canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'Not authorized for this farm.' });
+  }
+  const farmId =
+    req.user.role === 'supervisor'
+      ? req.user.farm_id
+      : req.body?.farm_id
+      ? Number(req.body.farm_id)
+      : shedId
+      ? db.prepare('SELECT farm_id FROM sheds WHERE id = ?').get(shedId)?.farm_id ?? getDefaultFarmId()
+      : getDefaultFarmId();
   const quantityEggs = Math.max(0, Math.round(Number(req.body?.quantity_eggs || 0)));
   const ratePerEgg = Math.max(0, Number(req.body?.rate_per_egg || 0));
   const totalAmount = Number((quantityEggs * ratePerEgg).toFixed(2));
@@ -2207,10 +2488,10 @@ app.post('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, re
 
   const info = db
     .prepare(
-      `INSERT INTO egg_sales (sale_date, shed_id, quantity_eggs, rate_per_egg, total_amount, buyer_name, payment_status, notes, recorded_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO egg_sales (farm_id, sale_date, shed_id, quantity_eggs, rate_per_egg, total_amount, buyer_name, payment_status, notes, recorded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(saleDate, shedId, quantityEggs, ratePerEgg, totalAmount, buyerName, paymentStatus, notes, req.user.id);
+    .run(farmId, saleDate, shedId, quantityEggs, ratePerEgg, totalAmount, buyerName, paymentStatus, notes, req.user.id);
 
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
@@ -2231,27 +2512,23 @@ app.delete('/api/sales/:id', requireAuth, requireRole('owner'), (req, res) => {
 
 // ================= MEDICINE REGISTER =================
 app.get('/api/medicines', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const farmId = resolveFarmId(req.user, req.query.farmId);
   const shedId = req.query.shedId && req.query.shedId !== 'all' ? Number(req.query.shedId) : null;
-  const rows = shedId
-    ? db
-        .prepare(
-          `SELECT m.*, s.code AS shed_code, s.name AS shed_name, u.name AS recorded_by_name
-           FROM medicine_logs m
-           JOIN sheds s ON s.id = m.shed_id
-           LEFT JOIN users u ON u.id = m.recorded_by
-           WHERE m.shed_id = ?
-           ORDER BY m.log_date DESC, m.id DESC`
-        )
-        .all(shedId)
-    : db
-        .prepare(
-          `SELECT m.*, s.code AS shed_code, s.name AS shed_name, u.name AS recorded_by_name
-           FROM medicine_logs m
-           JOIN sheds s ON s.id = m.shed_id
-           LEFT JOIN users u ON u.id = m.recorded_by
-           ORDER BY m.log_date DESC, m.id DESC`
-        )
-        .all();
+  const conds = [];
+  const params = [];
+  if (farmId != null) { conds.push('s.farm_id = ?'); params.push(farmId); }
+  if (shedId) { conds.push('m.shed_id = ?'); params.push(shedId); }
+  const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+  const rows = db
+    .prepare(
+      `SELECT m.*, s.code AS shed_code, s.name AS shed_name, u.name AS recorded_by_name
+       FROM medicine_logs m
+       JOIN sheds s ON s.id = m.shed_id
+       LEFT JOIN users u ON u.id = m.recorded_by
+       ${where}
+       ORDER BY m.log_date DESC, m.id DESC`
+    )
+    .all(...params);
 
   const totalCost = rows.reduce((s, r) => s + (r.cost || 0), 0);
   res.json({ medicines: rows, total_cost: Number(totalCost.toFixed(2)) });
@@ -2273,6 +2550,9 @@ app.post('/api/medicines', requireAuth, requireRole('owner', 'supervisor'), (req
 
   if (!shedId || !medicineName) {
     return res.status(400).json({ error: 'Shed and medicine name are required.' });
+  }
+  if (!canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'Not authorized for this farm.' });
   }
 
   const info = db
@@ -2312,8 +2592,11 @@ app.post('/api/photos', requireAuth, (req, res) => {
       return res.status(403).json({ error: 'You cannot attach photos to this shed.' });
     }
   } else {
-    const txn = db.prepare('SELECT id FROM feed_stock_txns WHERE id = ?').get(entityId);
+    const txn = db.prepare('SELECT id, farm_id FROM feed_stock_txns WHERE id = ?').get(entityId);
     if (!txn) return res.status(404).json({ error: 'Feed stock entry not found.' });
+    if (!canAccessFeedTxn(req.user, entityId)) {
+      return res.status(403).json({ error: 'You cannot attach photos to another farm.' });
+    }
   }
 
   const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
@@ -2359,7 +2642,7 @@ app.get('/api/photos/:id/file', requireAuth, (req, res) => {
     if (!log || !canAccessShed(req.user, log.shed_id)) {
       return res.status(403).json({ error: 'Not authorized to view this photo.' });
     }
-  } else if (req.user.role !== 'owner' && req.user.role !== 'supervisor') {
+  } else if (!canAccessFeedTxn(req.user, photo.entity_id)) {
     return res.status(403).json({ error: 'Not authorized to view this photo.' });
   }
 
@@ -2405,8 +2688,9 @@ app.get('/api/backup.json', requireAuth, requireRole('owner'), (_req, res) => {
   const backup = {
     exported_at: new Date().toISOString(),
     app: 'FlockLedger',
+    farms: db.prepare('SELECT * FROM farms ORDER BY id ASC').all(),
     sheds: db.prepare('SELECT * FROM sheds').all(),
-    users: db.prepare('SELECT id, name, email, role, phone, active, created_at FROM users').all(),
+    users: db.prepare('SELECT id, name, email, role, phone, farm_id, active, created_at FROM users').all(),
     shed_assignments: db.prepare('SELECT * FROM shed_assignments').all(),
     daily_logs: db.prepare('SELECT * FROM daily_logs ORDER BY log_date ASC').all(),
     vaccine_schedules: db.prepare('SELECT * FROM vaccine_schedules ORDER BY due_date ASC').all(),
@@ -2432,11 +2716,13 @@ app.get('/api/users', requireAuth, requireRole('owner'), (req, res) => {
   const users = db
     .prepare(
       `SELECT u.id, u.name, u.email, u.role, u.phone, u.active, u.supervisor_id,
+              u.farm_id, f.name AS farm_name, f.code AS farm_code,
               u.must_change_password, u.created_at, sup.name AS supervisor_name
        FROM users u
        LEFT JOIN users sup ON sup.id = u.supervisor_id
+       LEFT JOIN farms f ON f.id = u.farm_id
        WHERE u.role IN ('owner', 'supervisor')
-       ORDER BY CASE u.role WHEN 'owner' THEN 0 ELSE 1 END, u.name ASC`
+       ORDER BY CASE u.role WHEN 'owner' THEN 0 ELSE 1 END, f.name ASC, u.name ASC`
     )
     .all();
 
@@ -2466,10 +2752,20 @@ app.post('/api/users', requireAuth, requireRole('owner'), (req, res) => {
   const requestedPassword = String(req.body?.password || '').trim();
   const password = requestedPassword || generateTempPassword();
   const role = req.body?.role === 'owner' ? 'owner' : 'supervisor';
+  const farmId = role === 'supervisor' ? (req.body?.farm_id ? Number(req.body.farm_id) : getDefaultFarmId()) : null;
   const mustChangePassword = req.body?.must_change_password === false ? 0 : 1;
 
   if (!name || !email) {
     return res.status(400).json({ error: 'Name and either email or phone number are required.' });
+  }
+  if (role === 'supervisor' && (!farmId || !db.prepare('SELECT id FROM farms WHERE id = ?').get(farmId))) {
+    return res.status(400).json({ error: 'Please select a farm for this supervisor.' });
+  }
+  if (phone) {
+    const dupPhone = db.prepare("SELECT id, name FROM users WHERE active = 1 AND phone = ? AND phone != ''").get(phone);
+    if (dupPhone) {
+      return res.status(409).json({ error: `Phone number "${phone}" is already assigned to ${dupPhone.name}. Each supervisor phone is locked to one farm.` });
+    }
   }
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
@@ -2502,11 +2798,12 @@ app.post('/api/users', requireAuth, requireRole('owner'), (req, res) => {
 
   const info = db
     .prepare(
-      `INSERT INTO users (name, email, password_hash, role, phone, active, supervisor_id, must_change_password)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+      `INSERT INTO users (name, email, password_hash, role, phone, farm_id, active, supervisor_id, must_change_password)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
     )
-    .run(name, email, hashPassword(password), role, phone, supervisorId, mustChangePassword);
+    .run(name, email, hashPassword(password), role, phone, farmId, supervisorId, mustChangePassword);
   const userId = Number(info.lastInsertRowid);
+  const farmRow = farmId ? db.prepare('SELECT name, code FROM farms WHERE id = ?').get(farmId) : null;
 
   if (role !== 'owner') {
     const assignStmt = db.prepare('INSERT OR IGNORE INTO shed_assignments (shed_id, user_id) VALUES (?, ?)');
@@ -2520,6 +2817,9 @@ app.post('/api/users', requireAuth, requireRole('owner'), (req, res) => {
       email,
       role,
       phone,
+      farm_id: farmId,
+      farm_name: farmRow?.name || null,
+      farm_code: farmRow?.code || null,
       active: true,
       supervisor_id: supervisorId,
       must_change_password: Boolean(mustChangePassword),
@@ -2540,6 +2840,23 @@ app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
   const role = ['supervisor', 'owner'].includes(req.body?.role) ? req.body.role : existing.role;
   const phone = req.body?.phone != null ? String(req.body.phone).trim() : existing.phone;
   const active = req.body?.active != null ? (req.body.active ? 1 : 0) : existing.active;
+  const farmId =
+    role === 'supervisor'
+      ? req.body?.farm_id !== undefined
+        ? Number(req.body.farm_id)
+        : existing.farm_id ?? getDefaultFarmId()
+      : null;
+  if (role === 'supervisor' && (!farmId || !db.prepare('SELECT id FROM farms WHERE id = ?').get(farmId))) {
+    return res.status(400).json({ error: 'Please select a valid farm for this supervisor.' });
+  }
+  if (active && phone) {
+    const dupPhone = db
+      .prepare("SELECT id, name FROM users WHERE active = 1 AND phone = ? AND phone != '' AND id != ?")
+      .get(phone, userId);
+    if (dupPhone) {
+      return res.status(409).json({ error: `Phone number "${phone}" is already assigned to ${dupPhone.name}. Each supervisor phone is locked to one farm.` });
+    }
+  }
   const supervisorId =
     role === 'worker'
       ? isOwner
@@ -2569,16 +2886,21 @@ app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
     }
     db.prepare(
       `UPDATE users
-       SET name = ?, email = ?, role = ?, phone = ?, active = ?, supervisor_id = ?,
+       SET name = ?, email = ?, role = ?, phone = ?, farm_id = ?, active = ?, supervisor_id = ?,
            password_hash = ?, must_change_password = 1
        WHERE id = ?`
-    ).run(name, email, role, phone, active, supervisorId, hashPassword(newPassword), userId);
+    ).run(name, email, role, phone, farmId, active, supervisorId, hashPassword(newPassword), userId);
     // Force logout from old sessions on password reset
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
   } else {
     db.prepare(
-      'UPDATE users SET name = ?, email = ?, role = ?, phone = ?, active = ?, supervisor_id = ? WHERE id = ?'
-    ).run(name, email, role, phone, active, supervisorId, userId);
+      'UPDATE users SET name = ?, email = ?, role = ?, phone = ?, farm_id = ?, active = ?, supervisor_id = ? WHERE id = ?'
+    ).run(name, email, role, phone, farmId, active, supervisorId, userId);
+  }
+
+  // Also log out supervisor if moved to a different farm so new farm lock applies immediately
+  if (existing.farm_id !== farmId) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
   }
 
   // Immediately revoke sessions if deactivated
@@ -2601,6 +2923,7 @@ app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
     .all(userId)
     .map((r) => r.shed_id);
 
+  const farmRow = farmId ? db.prepare('SELECT name, code FROM farms WHERE id = ?').get(farmId) : null;
   res.json({
     user: {
       id: userId,
@@ -2608,6 +2931,9 @@ app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
       email,
       role,
       phone,
+      farm_id: farmId,
+      farm_name: farmRow?.name || null,
+      farm_code: farmRow?.code || null,
       active: Boolean(active),
       supervisor_id: supervisorId,
       must_change_password: Boolean(newPassword ? true : existing.must_change_password),

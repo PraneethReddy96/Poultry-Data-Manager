@@ -11,6 +11,7 @@ import {
   Package,
   IndianRupee,
   Pill,
+  Building2,
 } from 'lucide-react';
 import { api } from '../api';
 import type {
@@ -18,6 +19,7 @@ import type {
   DailyLog,
   DailyRatesResponse,
   EggStockResponse,
+  Farm,
   FeedCategory,
   FeedStockResponse,
   MedicineLog,
@@ -29,6 +31,7 @@ import type {
 import { Layout, type NavItem } from '../components/Layout';
 import { AnalyticsTab } from '../components/owner/AnalyticsTab';
 import { DailyRatesProfitTab } from '../components/owner/DailyRatesProfitTab';
+import { FarmsTab } from '../components/owner/FarmsTab';
 import { VaccinesTab } from '../components/owner/VaccinesTab';
 import { ShedsTab } from '../components/owner/ShedsTab';
 import { UsersTab } from '../components/owner/UsersTab';
@@ -50,8 +53,10 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [activeTab, setActiveTab] = useState('analytics');
   const [from, setFrom] = useState(daysAgoLocal(29));
   const [to, setTo] = useState(todayLocal());
+  const [farmFilter, setFarmFilter] = useState('all');
   const [shedFilter, setShedFilter] = useState('all');
 
+  const [farms, setFarms] = useState<Farm[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [dailyRates, setDailyRates] = useState<DailyRatesResponse | null>(null);
   const [sheds, setSheds] = useState<Shed[]>([]);
@@ -71,25 +76,28 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [shedRes, analyticsRes, ratesRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
+      const [farmRes, shedRes, analyticsRes, ratesRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
         await Promise.all([
-          api.getSheds(true),
-          api.getAnalytics({ from, to, shedId: shedFilter }),
-          api.getDailyRates({ from, to, shedId: shedFilter }),
-          api.getVaccines(),
+          api.getFarms(true),
+          api.getSheds(true, farmFilter),
+          api.getAnalytics({ from, to, shedId: shedFilter, farmId: farmFilter }),
+          api.getDailyRates({ from, to, shedId: shedFilter, farmId: farmFilter }),
+          api.getVaccines({ farmId: farmFilter }),
           api.getLogs({
             from,
             to,
+            farmId: farmFilter,
             shedId: shedFilter,
             limit: 200,
           }),
           api.getUsers(),
-          api.getEggStock(),
-          api.getFeedStock(),
+          api.getEggStock(farmFilter),
+          api.getFeedStock(farmFilter),
           api.getFeedCatalog(),
-          api.getSales(),
-          api.getMedicines(shedFilter),
+          api.getSales(farmFilter),
+          api.getMedicines(shedFilter, farmFilter),
         ]);
+      setFarms(farmRes.farms);
       setSheds(shedRes.sheds);
       setAnalytics(analyticsRes);
       setDailyRates(ratesRes);
@@ -107,17 +115,19 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
     } finally {
       setLoading(false);
     }
-  }, [from, to, shedFilter, t]);
+  }, [from, to, farmFilter, shedFilter, t]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
   const activeSheds = sheds.filter((s) => s.status !== 'archived');
+  const activeFarms = farms.filter((f) => f.active);
   const overdueVaccines = vaccines.filter((v) => v.computed_status === 'overdue').length;
 
   const navItems: NavItem[] = [
     { id: 'analytics', label: t('ownerNavAnalytics'), icon: <BarChart3 className="h-4 w-4" /> },
+    { id: 'farms', label: t('farmsNav', { count: activeFarms.length }), icon: <Building2 className="h-4 w-4" /> },
     { id: 'rates', label: t('dailyRatesNav'), icon: <IndianRupee className="h-4 w-4" /> },
     { id: 'feed-stock', label: t('ownerNavFeedStock'), icon: <Package className="h-4 w-4" /> },
     {
@@ -140,6 +150,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
 
   const titles: Record<string, { t: string; s: string }> = {
     analytics: { t: t('ownerTitleAnalytics'), s: t('ownerSubAnalytics') },
+    farms: { t: t('farmsTitle'), s: t('farmsIntro') },
     rates: { t: t('dailyRatesTitle'), s: t('dailyRatesSub') },
     'egg-stock': { t: t('ownerTitleEggStock'), s: t('ownerSubEggStock') },
     'feed-stock': { t: t('ownerTitleFeedStock'), s: t('ownerSubFeedStock') },
@@ -177,6 +188,32 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
         </div>
       )}
 
+      {activeTab !== 'farms' && activeTab !== 'users' && activeFarms.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+            <Building2 className="h-4 w-4 text-emerald-700" />
+            <span>{t('viewingFarmLabel')}:</span>
+          </div>
+          <select
+            value={farmFilter}
+            onChange={(e) => {
+              setFarmFilter(e.target.value);
+              setShedFilter('all');
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 outline-none focus:border-emerald-600"
+          >
+            <option value="all">
+              {t('allFarmsLabel')} ({activeFarms.length})
+            </option>
+            {activeFarms.map((f) => (
+              <option key={f.id} value={String(f.id)}>
+                {f.name} ({f.code})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           {t('loadingFarmData')}
@@ -193,6 +230,17 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           onShedFilterChange={setShedFilter}
           onGoToVaccines={() => setActiveTab('vaccines')}
           onGoToLogs={() => setActiveTab('logs')}
+        />
+      ) : activeTab === 'farms' ? (
+        <FarmsTab
+          farms={farms}
+          onOpenFarm={(fid) => {
+            setFarmFilter(String(fid));
+            setShedFilter('all');
+            setActiveTab('analytics');
+          }}
+          onRefresh={loadAll}
+          onError={setError}
         />
       ) : activeTab === 'rates' ? (
         <DailyRatesProfitTab
@@ -244,12 +292,15 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       ) : activeTab === 'sheds' ? (
         <ShedsTab
           sheds={sheds}
+          farms={farms}
+          selectedFarmId={farmFilter}
           onRefresh={loadAll}
           onError={setError}
         />
       ) : activeTab === 'users' ? (
         <UsersTab
           users={users}
+          farms={farms}
           sheds={activeSheds}
           currentUserId={user.id}
           currentUserRole="owner"
@@ -289,6 +340,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
 
             <a
               href={api.getExportCsvUrl({
+                farmId: farmFilter,
                 shedId: shedFilter,
                 from,
                 to,
