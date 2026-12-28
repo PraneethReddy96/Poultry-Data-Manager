@@ -9,7 +9,8 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { api } from '../api';
-import type { DailyLog, FeedCategory, Shed } from '../types';
+import type { DailyLog, FeedCategory, PendingPhoto, PhotoMeta, Shed } from '../types';
+import { PhotoUploadField } from './PhotoUploadField';
 import { fmtNum, formatShortDate, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -106,6 +107,10 @@ export function SupervisorEntryForm({
   const [mortality, setMortality] = useState<string>(editingLog ? String(editingLog.mortality) : '0');
   const [culling, setCulling] = useState<string>(editingLog ? String(editingLog.culling ?? 0) : '0');
   const [notes, setNotes] = useState<string>(editingLog?.notes || '');
+  const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [existingPhotos, setExistingPhotos] = useState<PhotoMeta[]>(
+    (editingLog?.photos || []).filter((p) => p.photo_kind === 'egg_trays')
+  );
 
   // One-time bird age editor
   const [showAgeEditor, setShowAgeEditor] = useState(false);
@@ -147,6 +152,8 @@ export function SupervisorEntryForm({
       setShowOptional(
         editingLog.mortality > 0 || (editingLog.culling ?? 0) > 0 || Boolean(editingLog.notes)
       );
+      setExistingPhotos((editingLog.photos || []).filter((p) => p.photo_kind === 'egg_trays'));
+      setPendingPhotos([]);
       setError('');
       setSuccessMsg('');
     } else if (initialShedId) {
@@ -257,12 +264,23 @@ export function SupervisorEntryForm({
     };
 
     try {
-      if (editingLog) {
-        await api.updateLog(editingLog.id, payload);
-      } else {
-        await api.createLog(payload);
+      const res = editingLog
+        ? await api.updateLog(editingLog.id, payload)
+        : await api.createLog(payload);
+      if (pendingPhotos.length > 0 && res.log?.id) {
+        for (const p of pendingPhotos) {
+          await api.uploadPhoto({
+            entity_type: 'daily_log',
+            entity_id: res.log.id,
+            photo_kind: 'egg_trays',
+            data_url: p.data_url,
+            original_name: p.original_name,
+            caption: p.caption,
+          });
+        }
       }
       setSuccessMsg(editingLog ? t('logUpdatedMsg') : t('logSubmittedMsg'));
+      setPendingPhotos([]);
       if (!editingLog) {
         setTraysCollected('');
         setDamageEggs('0');
@@ -270,6 +288,7 @@ export function SupervisorEntryForm({
         setMortality('0');
         setCulling('0');
         setNotes('');
+        setExistingPhotos([]);
       }
       onSaved();
     } catch (err) {
@@ -468,6 +487,31 @@ export function SupervisorEntryForm({
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
+        </div>
+
+        <div className="mt-4">
+          <PhotoUploadField
+            title={t('eggTrayPhotosTitle')}
+            hint={t('eggTrayPhotosHint')}
+            photoKind="egg_trays"
+            highlight={totalEggsNum > 0 && pendingPhotos.length === 0 && existingPhotos.length === 0}
+            pending={pendingPhotos}
+            existing={existingPhotos}
+            onAddPending={(p) => setPendingPhotos((prev) => [...prev, p])}
+            onRemovePending={(id) => setPendingPhotos((prev) => prev.filter((p) => p.id !== id))}
+            onCaptionChange={(id, caption) =>
+              setPendingPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)))
+            }
+            onDeleteExisting={async (photoId) => {
+              try {
+                await api.deletePhoto(photoId);
+                setExistingPhotos((prev) => prev.filter((p) => p.id !== photoId));
+              } catch (err) {
+                setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+              }
+            }}
+            onError={setError}
+          />
         </div>
       </div>
 

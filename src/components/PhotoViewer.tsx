@@ -53,6 +53,7 @@ export function PhotoLightboxModal({ title, photos, onClose, onDelete }: PhotoLi
   const { t } = useI18n();
 
   const kindLabel = (k: PhotoKind) => {
+    if (k === 'egg_trays') return t('photoKindEggTrays');
     if (k === 'mortality') return t('photoKindMortality');
     if (k === 'feed_vehicle') return t('photoKindFeedVehicle');
     if (k === 'feed_slip') return t('photoKindFeedSlip');

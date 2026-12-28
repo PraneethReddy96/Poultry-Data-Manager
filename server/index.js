@@ -38,7 +38,7 @@ const ALLOWED_PHOTO_MIMES = new Map([
   ['image/png', '.png'],
   ['image/webp', '.webp'],
 ]);
-const ALLOWED_PHOTO_KINDS = new Set(['mortality', 'feed_vehicle', 'feed_slip', 'feed_usage', 'general']);
+const ALLOWED_PHOTO_KINDS = new Set(['egg_trays', 'mortality', 'feed_vehicle', 'feed_slip', 'feed_usage', 'general']);
 
 function formatPhotoRow(r) {
   return {
@@ -1545,19 +1545,36 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
 
   const logIds = logs.map((l) => l.id);
   const feedsByLog = new Map();
+  const eggPhotosByLog = new Map();
   if (logIds.length > 0) {
+    const idPh = logIds.map(() => '?').join(',');
     const fRows = db
       .prepare(
         `SELECT f.log_id, f.feed_item_id, f.quantity_kg, i.name AS item_name
          FROM daily_log_feeds f
          JOIN feed_items i ON i.id = f.feed_item_id
-         WHERE f.log_id IN (${logIds.map(() => '?').join(',')})`
+         WHERE f.log_id IN (${idPh})`
       )
       .all(...logIds);
     for (const r of fRows) {
       const arr = feedsByLog.get(r.log_id) || [];
       arr.push(r);
       feedsByLog.set(r.log_id, arr);
+    }
+
+    const pRows = db
+      .prepare(
+        `SELECT p.*, u.name AS uploaded_by_name
+         FROM photos p
+         LEFT JOIN users u ON u.id = p.uploaded_by
+         WHERE p.entity_type = 'daily_log' AND p.photo_kind = 'egg_trays' AND p.entity_id IN (${idPh})
+         ORDER BY p.id ASC`
+      )
+      .all(...logIds);
+    for (const pr of pRows) {
+      const arr = eggPhotosByLog.get(pr.entity_id) || [];
+      arr.push(formatPhotoRow(pr));
+      eggPhotosByLog.set(pr.entity_id, arr);
     }
   }
 
@@ -1608,6 +1625,7 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
       mortality: 0,
       culling: 0,
       feeds: new Map(), // item_name -> { feed_item_id, item_name, quantity_kg }
+      egg_photos: [],
     };
     d.shed_count += 1;
     d.eggs_good += l.eggs_good;
@@ -1615,6 +1633,9 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
     d.feed_kg += l.feed_kg;
     d.mortality += l.mortality;
     d.culling += l.culling ?? 0;
+
+    const ep = eggPhotosByLog.get(l.id) || [];
+    if (ep.length > 0) d.egg_photos.push(...ep);
 
     const logFeeds = feedsByLog.get(l.id) || [];
     for (const f of logFeeds) {
@@ -1694,6 +1715,7 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
         mortality: d.mortality,
         culling: d.culling,
         feeds: feedList,
+        egg_photos: d.egg_photos,
         saved_egg_rate: exact ? Number(exact.egg_rate_per_tray) : null,
         saved_feed_rate: exact ? Number(exact.feed_rate_per_kg) : null,
         notes: exact?.notes || '',

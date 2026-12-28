@@ -235,7 +235,7 @@ export interface EggStockResponse {
 }
 
 export type PhotoEntityType = 'daily_log' | 'feed_stock';
-export type PhotoKind = 'mortality' | 'feed_vehicle' | 'feed_slip' | 'feed_usage' | 'general';
+export type PhotoKind = 'egg_trays' | 'mortality' | 'feed_vehicle' | 'feed_slip' | 'feed_usage' | 'general';
 
 export interface PhotoMeta {
   id: number;
@@ -346,6 +346,7 @@ export interface DailyRateRow {
   mortality: number;
   culling: number;
   feeds: { feed_item_id: number; item_name: string; quantity_kg: number }[];
+  egg_photos?: PhotoMeta[];
   saved_egg_rate: number | null;
   saved_feed_rate: number | null;
   notes: string;
@@ -411,6 +412,7 @@ export interface DailyRateRow {
   mortality: number;
   culling: number;
   feeds: { feed_item_id: number; item_name: string; quantity_kg: number }[];
+  egg_photos?: PhotoMeta[];
   saved_egg_rate: number | null;
   saved_feed_rate: number | null;
   notes: string;

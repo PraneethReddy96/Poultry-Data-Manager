@@ -240,6 +240,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                   <th className="px-4 py-3">{t('shedNo')}</th>
                   <th className="px-4 py-3">{t('birdsAgeAuto')}</th>
                   <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                  <th className="px-4 py-3">{t('trayPhotosCol')}</th>
                   <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
                   <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
                   <th className="px-4 py-3">{t('feedIngredientsUsage')}</th>
@@ -249,7 +250,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
               <tbody className="divide-y divide-slate-100">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                       {t('noLogsYet')}
                     </td>
                   </tr>
@@ -257,6 +258,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                   logs.map((log) => {
                     const shed = shedById.get(log.shed_id);
                     const totalTrays = (log.eggs_good + log.eggs_broken) / 30;
+                    const trayPhotos = (log.photos || []).filter((p) => p.photo_kind === 'egg_trays');
                     return (
                       <tr key={log.id} className="hover:bg-slate-50/70">
                         <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
@@ -268,6 +270,20 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
                           {fmtNum(totalTrays, 1)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <PhotoBadgeButton
+                            photos={trayPhotos.length > 0 ? trayPhotos : log.photos}
+                            title={`${log.shed_code} · ${t('eggTrayPhotosTitle')} (${formatShortDate(log.log_date)})`}
+                            onDelete={async (photoId) => {
+                              try {
+                                await api.deletePhoto(photoId);
+                                loadAll();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+                              }
+                            }}
+                          />
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
                           {fmtNum(log.eggs_broken)}

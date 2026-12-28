@@ -193,7 +193,7 @@ export function initDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entity_type TEXT NOT NULL CHECK (entity_type IN ('daily_log', 'feed_stock')),
       entity_id INTEGER NOT NULL,
-      photo_kind TEXT NOT NULL DEFAULT 'general' CHECK (photo_kind IN ('mortality', 'feed_vehicle', 'feed_slip', 'feed_usage', 'general')),
+      photo_kind TEXT NOT NULL DEFAULT 'general' CHECK (photo_kind IN ('egg_trays', 'mortality', 'feed_vehicle', 'feed_slip', 'feed_usage', 'general')),
       file_name TEXT NOT NULL,
       original_name TEXT DEFAULT '',
       mime_type TEXT NOT NULL,
@@ -317,6 +317,40 @@ function migrateSchema(db) {
   // Only 2 roles going forward: Supervisor (data entry) and Owner (data storage + rates + profit)
   db.exec("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'worker');");
   db.exec("UPDATE users SET active = 0 WHERE role = 'worker' AND active = 1;");
+
+  // Safely add 'egg_trays' to photos.photo_kind CHECK constraint on existing DBs
+  const photosTableSql =
+    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'photos'").get()?.sql || '';
+  if (photosTableSql && !photosTableSql.includes("'egg_trays'")) {
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        CREATE TABLE photos_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entity_type TEXT NOT NULL CHECK (entity_type IN ('daily_log', 'feed_stock')),
+          entity_id INTEGER NOT NULL,
+          photo_kind TEXT NOT NULL DEFAULT 'general' CHECK (photo_kind IN ('egg_trays', 'mortality', 'feed_vehicle', 'feed_slip', 'feed_usage', 'general')),
+          file_name TEXT NOT NULL,
+          original_name TEXT DEFAULT '',
+          mime_type TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          caption TEXT DEFAULT '',
+          uploaded_by INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+        );
+        INSERT INTO photos_new (id, entity_type, entity_id, photo_kind, file_name, original_name, mime_type, size_bytes, caption, uploaded_by, created_at)
+        SELECT id, entity_type, entity_id, photo_kind, file_name, original_name, mime_type, size_bytes, caption, uploaded_by, created_at FROM photos;
+        DROP TABLE photos;
+        ALTER TABLE photos_new RENAME TO photos;
+        CREATE INDEX IF NOT EXISTS idx_photos_entity ON photos(entity_type, entity_id);
+      `);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 }
 
 function ensureHierarchySeeded(db) {

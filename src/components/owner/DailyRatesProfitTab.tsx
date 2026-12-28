@@ -4,6 +4,7 @@ import { api } from '../../api';
 import type { DailyRatesResponse, Shed } from '../../types';
 import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
+import { PhotoBadgeButton } from '../PhotoViewer';
 
 interface DailyRatesProfitTabProps {
   data: DailyRatesResponse | null;
@@ -310,6 +311,7 @@ export function DailyRatesProfitTab({
               <tr>
                 <th className="px-4 py-3">{t('date')}</th>
                 <th className="px-4 py-3 text-right">{t('goodTraysCol')}</th>
+                <th className="px-4 py-3">{t('trayPhotosCol')}</th>
                 <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
                 <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
                 <th className="px-4 py-3 text-right">{t('eggRateTrayCol')}</th>
@@ -323,7 +325,7 @@ export function DailyRatesProfitTab({
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                     {t('noLogsFound')}
                   </td>
                 </tr>
@@ -339,6 +341,12 @@ export function DailyRatesProfitTab({
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
                         {fmtNum(r.eggs_trays, 1)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <PhotoBadgeButton
+                          photos={r.egg_photos}
+                          title={`${t('eggTrayPhotosTitle')} (${formatShortDate(r.date)})`}
+                        />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-500">
                         {fmtNum(r.eggs_broken)}
