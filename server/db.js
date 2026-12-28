@@ -323,6 +323,11 @@ function migrateSchema(db) {
   if (!shedCols.has('culled_date')) {
     db.exec('ALTER TABLE sheds ADD COLUMN culled_date TEXT;');
   }
+  if (!shedCols.has('age_set')) {
+    db.exec('ALTER TABLE sheds ADD COLUMN age_set INTEGER NOT NULL DEFAULT 0;');
+    // Existing sheds already have placement dates set, so lock age edits for supervisors immediately
+    db.exec('UPDATE sheds SET age_set = 1;');
+  }
 
   // Only 2 roles going forward: Supervisor (data entry) and Owner (data storage + rates + profit)
   db.exec("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'worker');");
@@ -490,8 +495,8 @@ function seedIfEmpty(db) {
   db.exec("UPDATE users SET active = 0 WHERE role = 'worker';");
 
   const insertShed = db.prepare(`
-    INSERT INTO sheds (code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)
+    INSERT INTO sheds (code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes, age_set)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 1)
   `);
 
   const sheds = [

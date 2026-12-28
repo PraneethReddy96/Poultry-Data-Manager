@@ -73,6 +73,7 @@ export interface Shed {
   placement_date: string;
   age_days: number;
   age_weeks: number;
+  age_set?: boolean;
   culled_date?: string | null;
   is_culled?: boolean;
   status: 'active' | 'rest' | 'archived';

@@ -85,18 +85,18 @@ export function PhotoUploadField({
         highlight ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
         <div>
           <div className="text-xs font-semibold text-slate-800">{title}</div>
           {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {kindOptions && kindOptions.length > 1 && (
             <select
               value={selectedKind}
               onChange={(e) => setSelectedKind(e.target.value as PhotoKind)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 outline-none focus:border-emerald-600"
+              className="h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 outline-none focus:border-emerald-600"
             >
               {kindOptions.map((k) => (
                 <option key={k} value={k}>
@@ -127,7 +127,7 @@ export function PhotoUploadField({
             type="button"
             disabled={compressing}
             onClick={() => cameraInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
           >
             <Camera className="h-3.5 w-3.5" /> {t('takePhoto')}
           </button>
@@ -135,7 +135,7 @@ export function PhotoUploadField({
             type="button"
             disabled={compressing}
             onClick={() => galleryInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             <ImagePlus className="h-3.5 w-3.5" /> {t('choosePhoto')}
           </button>

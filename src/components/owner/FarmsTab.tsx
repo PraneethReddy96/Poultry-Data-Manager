@@ -8,11 +8,12 @@ import { useI18n } from '../../i18n/I18nContext';
 interface FarmsTabProps {
   farms: Farm[];
   onOpenFarm: (farmId: number) => void;
+  onManageSheds: (farmId: number) => void;
   onRefresh: () => void;
   onError: (msg: string) => void;
 }
 
-export function FarmsTab({ farms, onOpenFarm, onRefresh, onError }: FarmsTabProps) {
+export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError }: FarmsTabProps) {
   const { t } = useI18n();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Farm | null>(null);
@@ -244,6 +245,13 @@ export function FarmsTab({ farms, onOpenFarm, onRefresh, onError }: FarmsTabProp
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onManageSheds(f.id)}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+              >
+                {t('manageShedsBtn')}
               </button>
               <button
                 type="button"

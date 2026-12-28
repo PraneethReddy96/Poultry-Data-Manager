@@ -38,6 +38,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
   const [ageSaving, setAgeSaving] = useState(false);
 
   const activeFarms = farms.filter((f) => f.active);
+  const currentFarm = selectedFarmId !== 'all' ? farms.find((f) => String(f.id) === selectedFarmId) : null;
 
   const openNew = () => {
     setEditing(null);
@@ -152,9 +153,16 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
       {showForm && (
         <form onSubmit={handleSave} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-slate-900">
-              {editing ? t('editShed', { code: editing.code }) : t('addNewShed')}
-            </h3>
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                {editing ? t('editShed', { code: editing.code }) : t('addNewShed')}
+              </h3>
+              {currentFarm && !editing && (
+                <p className="mt-0.5 text-xs font-medium text-emerald-700">
+                  {t('addingShedTo', { farm: `${currentFarm.name} (${currentFarm.code})` })}
+                </p>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setShowForm(false)}
@@ -165,21 +173,23 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">{t('farmLabel')} *</label>
-              <select
-                required
-                value={farmId}
-                onChange={(e) => setFarmId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-              >
-                {activeFarms.map((f) => (
-                  <option key={f.id} value={String(f.id)}>
-                    {f.name} ({f.code})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {selectedFarmId === 'all' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">{t('farmLabel')} *</label>
+                <select
+                  required
+                  value={farmId}
+                  onChange={(e) => setFarmId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                >
+                  {activeFarms.map((f) => (
+                    <option key={f.id} value={String(f.id)}>
+                      {f.name} ({f.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">{t('shedCode')} *</label>
               <input

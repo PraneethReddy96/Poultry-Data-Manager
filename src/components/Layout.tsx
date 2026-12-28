@@ -118,8 +118,8 @@ export function Layout({
         })}
       </nav>
 
-      <div className="border-t border-slate-200 p-4">
-        <div className="mb-3 flex items-start justify-between gap-2">
+      <div className="border-t border-slate-200 px-3.5 py-3">
+        <div className="mb-2.5 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-medium text-slate-900">{user.name}</div>
             <div className="truncate text-xs text-slate-500">{user.email}</div>
@@ -145,7 +145,7 @@ export function Layout({
           <button
             type="button"
             onClick={onLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
             <LogOut className="h-4 w-4" />
             {t('signOut')}

@@ -254,6 +254,7 @@ function getShedWithStats(shed, today) {
     total_culling: totalCull,
     age_days: ageDays,
     age_weeks: ageWeeks,
+    age_set: Boolean(shed.age_set),
     culled_date: culledDate,
     is_culled: Boolean(culledDate),
     today_log: todayLog || null,
@@ -551,12 +552,13 @@ app.post('/api/sheds', requireAuth, requireRole('owner'), (req, res) => {
     return res.status(409).json({ error: `Shed code "${code}" already exists. Try a unique code like F2-SH-01.` });
   }
 
+  const ageSet = req.body?.age_set === false ? 0 : 1;
   const result = db
     .prepare(
-      `INSERT INTO sheds (farm_id, code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO sheds (farm_id, code, name, capacity, initial_birds, bird_type, breed, placement_date, status, notes, age_set)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(farmId, code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes);
+    .run(farmId, code, name, capacity, initialBirds, birdType, breed, placementDate, status, notes, ageSet);
 
   const shedId = Number(result.lastInsertRowid);
   const assignStmt = db.prepare('INSERT OR IGNORE INTO shed_assignments (shed_id, user_id) VALUES (?, ?)');
@@ -637,6 +639,9 @@ app.post('/api/sheds/:id/set-age', requireAuth, requireRole('supervisor', 'owner
   if (!canAccessShed(req.user, shedId)) {
     return res.status(403).json({ error: 'You cannot modify sheds belonging to another farm.' });
   }
+  if (req.user.role === 'supervisor' && existing.age_set) {
+    return res.status(403).json({ error: 'Bird age is already set. Contact the owner to correct it.' });
+  }
 
   const ageDays = Math.max(0, Math.round(Number(req.body?.age_days ?? -1)));
   if (Number.isNaN(ageDays) || ageDays < 0) {
@@ -647,9 +652,9 @@ app.post('/api/sheds/:id/set-age', requireAuth, requireRole('supervisor', 'owner
   const clearCull = req.body?.clear_cull !== false;
 
   if (clearCull) {
-    db.prepare('UPDATE sheds SET placement_date = ?, culled_date = NULL WHERE id = ?').run(placementDate, shedId);
+    db.prepare('UPDATE sheds SET placement_date = ?, culled_date = NULL, age_set = 1 WHERE id = ?').run(placementDate, shedId);
   } else {
-    db.prepare('UPDATE sheds SET placement_date = ? WHERE id = ?').run(placementDate, shedId);
+    db.prepare('UPDATE sheds SET placement_date = ?, age_set = 1 WHERE id = ?').run(placementDate, shedId);
   }
   const updated = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
   res.json({ shed: getShedWithStats(updated, today) });

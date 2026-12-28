@@ -174,10 +174,8 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
           </div>
         </div>
       ) : activeTab === 'feed' ? (
-        <div className="space-y-6">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            <h2 className="mb-1 text-base font-semibold text-slate-900">{t('feedInventoryTitle')}</h2>
-            <p className="mb-4 text-xs text-slate-500">{t('feedLoadSubtitle')}</p>
+        <div className="space-y-5">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
             <FeedLoadForm feedCatalog={feedCatalog} isManager={false} onSaved={loadAll} />
           </div>
 

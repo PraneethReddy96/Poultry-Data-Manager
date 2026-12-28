@@ -239,6 +239,11 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
             setShedFilter('all');
             setActiveTab('analytics');
           }}
+          onManageSheds={(fid) => {
+            setFarmFilter(String(fid));
+            setShedFilter('all');
+            setActiveTab('sheds');
+          }}
           onRefresh={loadAll}
           onError={setError}
         />

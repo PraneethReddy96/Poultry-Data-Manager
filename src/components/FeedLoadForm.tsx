@@ -138,24 +138,13 @@ export function FeedLoadForm({
 
       {/* Step 2: Weight & Delivery Details */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">{t('date')}</label>
-          <input
-            type="date"
-            required
-            value={txnDate}
-            onChange={(e) => setTxnDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-          />
-        </div>
-
         {isManager && (
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">{t('txnType')}</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('txnType')}</label>
             <select
               value={txnType}
               onChange={(e) => setTxnType(e.target.value as 'in' | 'adjustment')}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
               <option value="in">{t('stockIn')}</option>
               <option value="adjustment">{t('stockAdjustment')}</option>
@@ -164,11 +153,22 @@ export function FeedLoadForm({
         )}
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">{t('feedItemLabel')}</label>
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('date')}</label>
+          <input
+            type="date"
+            required
+            value={txnDate}
+            onChange={(e) => setTxnDate(e.target.value)}
+            className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('feedItemLabel')}</label>
           <select
             value={selectedFeedItemId}
             onChange={(e) => setSelectedFeedItemId(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+            className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
           >
             {feedCatalog.map((cat) => (
               <optgroup key={cat.id} label={cat.name}>
@@ -183,7 +183,7 @@ export function FeedLoadForm({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">
             {t('weightLabel')} *
           </label>
           <div className="flex gap-2">
@@ -195,12 +195,12 @@ export function FeedLoadForm({
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
               placeholder={unit === 'bags' ? t('bagsPlaceholder') : 'e.g. 5000'}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+              className="h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value as 'kg' | 'bags')}
-              className="w-32 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600"
+              className="h-[40px] w-28 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
               <option value="kg">{t('unitKg')}</option>
               <option value="bags">{t('unitBags')}</option>
@@ -215,7 +215,7 @@ export function FeedLoadForm({
 
         {isManager && (
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">{t('costPerKg')}</label>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('costPerKg')}</label>
             <input
               type="number"
               min="0"
@@ -224,13 +224,13 @@ export function FeedLoadForm({
               value={costPerKg}
               onChange={(e) => setCostPerKg(e.target.value)}
               placeholder="32.0"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
         )}
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">
             {t('supplierOrVehicle')}
           </label>
           <input
@@ -238,17 +238,18 @@ export function FeedLoadForm({
             value={supplier}
             onChange={(e) => setSupplier(e.target.value)}
             placeholder={t('supplierVehiclePlaceholder')}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+            className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
           />
         </div>
 
-        <div className="sm:col-span-2 lg:col-span-3">
-          <label className="mb-1 block text-xs font-medium text-slate-600">{t('notes')}</label>
+        <div className={isManager ? 'sm:col-span-2 lg:col-span-3' : 'sm:col-span-2 lg:col-span-2'}>
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('notes')}</label>
           <input
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+            placeholder={t('notesPlaceholder')}
+            className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
           />
         </div>
       </div>

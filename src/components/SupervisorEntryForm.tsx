@@ -380,14 +380,33 @@ export function SupervisorEntryForm({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setShowAgeEditor((v) => !v)}
-              className="text-xs font-medium text-emerald-700 hover:underline"
-            >
-              {t('setAge')}
-            </button>
+            <div className="flex items-center gap-2">
+              {selectedShed && !selectedShed.age_set && (
+                <button
+                  type="button"
+                  onClick={() => setShowAgeEditor((v) => !v)}
+                  className="text-xs font-medium text-emerald-700 hover:underline"
+                >
+                  {t('setAge')}
+                </button>
+              )}
+              {selectedShed && (
+                <button
+                  type="button"
+                  disabled={ageSaving}
+                  onClick={handleToggleCull}
+                  className={`text-[11px] font-medium hover:underline ${
+                    selectedShed.is_culled ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {selectedShed.is_culled ? t('resumeCounting') : t('markCulled')}
+                </button>
+              )}
+            </div>
           </div>
+          {selectedShed?.age_set && !selectedShed?.is_culled && (
+            <div className="mt-0.5 text-[10px] text-slate-400">{t('ageLockedOwnerOnly')}</div>
+          )}
           {selectedShed?.is_culled && selectedShed.culled_date && (
             <div className="mt-0.5 text-[11px] text-rose-700">
               {t('culledOnDate', { date: formatShortDate(selectedShed.culled_date) })}
