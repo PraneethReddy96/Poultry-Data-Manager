@@ -40,7 +40,7 @@ import { FeedStockTab } from '../components/owner/FeedStockTab';
 import { SalesRegisterTab } from '../components/owner/SalesRegisterTab';
 import { MedicineRegisterTab } from '../components/owner/MedicineRegisterTab';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { daysAgoLocal, fmtNum, formatShortDate, todayLocal } from '../utils/format';
+import { daysAgoLocal, fmtNum, formatShortDate, formatTraysAndEggs, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 interface OwnerDashboardProps {
@@ -392,8 +392,8 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
                           {fmtNum(log.feed_kg, 1)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                          {fmtNum(log.eggs_good / 30, 1)}
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
+                          {formatTraysAndEggs(log.eggs_good, t('traysShort'), t('eggsWord'))}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
                           {fmtNum(log.eggs_broken)}

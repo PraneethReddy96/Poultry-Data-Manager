@@ -112,6 +112,7 @@ export interface DailyLog {
   opening_birds: number | null;
   feed_kg: number;
   feed_type: string;
+  feed_stage?: 'grower' | 'layer';
   eggs_good: number;
   eggs_broken: number;
   mortality: number;

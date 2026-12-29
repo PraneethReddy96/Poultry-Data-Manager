@@ -5,47 +5,42 @@ import {
   Plus,
   Trash2,
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 import { api } from '../api';
 import type { DailyLog, FeedCategory, PendingPhoto, PhotoMeta, Shed } from '../types';
 import { PhotoUploadField } from './PhotoUploadField';
-import { fmtNum, formatShortDate, todayLocal } from '../utils/format';
+import {
+  EGGS_PER_TRAY,
+  fmtNum,
+  formatShortDate,
+  formatTraysAndEggs,
+  splitEggsToTrays,
+  todayLocal,
+} from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 const BAG_WEIGHT_KG = 50;
-const EGGS_PER_TRAY = 30;
 
 interface FeedRow {
   feed_item_id: string;
   quantity: string;
-  unit: 'kg' | 'bags';
+  unit: 'kg' | 'g' | 'bags';
 }
 
 function rowToKg(row: FeedRow): number {
   const q = Math.max(0, Number(row.quantity || 0));
-  return row.unit === 'bags' ? q * BAG_WEIGHT_KG : q;
+  if (row.unit === 'bags') return q * BAG_WEIGHT_KG;
+  if (row.unit === 'g') return q / 1000;
+  return q;
 }
 
-function getDefaultFeedItemId(catalog: FeedCategory[]): string {
-  for (const cat of catalog) {
-    const mash = cat.items.find((it) => it.name === 'Layer Mash');
-    if (mash) return String(mash.id);
-  }
-  for (const cat of catalog) {
-    if (cat.items.length > 0) return String(cat.items[0].id);
-  }
-  return '';
+function getCategoryItems(catalog: FeedCategory[], targetName: string) {
+  const found = catalog.find((c) => c.name.toLowerCase() === targetName.toLowerCase());
+  return found?.items || [];
 }
 
-function findFeedItemIdByName(catalog: FeedCategory[], name: string): string {
-  const lower = (name || '').trim().toLowerCase();
-  for (const cat of catalog) {
-    const found = cat.items.find((it) => it.name.toLowerCase() === lower);
-    if (found) return String(found.id);
-  }
-  return getDefaultFeedItemId(catalog);
+function getItemIdSet(items: { id: number }[]): Set<number> {
+  return new Set(items.map((i) => i.id));
 }
 
 interface SupervisorEntryFormProps {
@@ -70,49 +65,43 @@ export function SupervisorEntryForm({
   const { t, tFeedType } = useI18n();
   const defaultShedId = editingLog?.shed_id ?? initialShedId ?? sheds[0]?.id ?? 0;
 
+  const ingredientItems = getCategoryItems(feedCatalog, 'Feed Ingredients');
+  const additiveItems = getCategoryItems(feedCatalog, 'Minerals & Additives');
+  const allIngredientFallback =
+    ingredientItems.length > 0 ? ingredientItems : feedCatalog.flatMap((c) => c.items);
+
   const [shedId, setShedId] = useState<number>(defaultShedId);
   const [logDate, setLogDate] = useState<string>(editingLog?.log_date ?? todayLocal());
-  const [traysCollected, setTraysCollected] = useState<string>(() => {
-    if (!editingLog) return '';
-    const totalEggs = editingLog.eggs_good + editingLog.eggs_broken;
-    return Number((totalEggs / EGGS_PER_TRAY).toFixed(2)).toString();
-  });
-  const [damageEggs, setDamageEggs] = useState<string>(
-    editingLog ? String(editingLog.eggs_broken) : '0'
-  );
-  const [feedRows, setFeedRows] = useState<FeedRow[]>(() => {
-    if (editingLog?.feeds && editingLog.feeds.length > 0) {
-      return editingLog.feeds.map((f) => ({
-        feed_item_id: String(f.feed_item_id),
-        quantity: String(f.quantity_kg),
-        unit: 'kg',
-      }));
-    }
-    if (editingLog && editingLog.feed_kg > 0) {
-      return [
-        {
-          feed_item_id: findFeedItemIdByName(feedCatalog, editingLog.feed_type),
-          quantity: String(editingLog.feed_kg),
-          unit: 'kg',
-        },
-      ];
-    }
-    return [{ feed_item_id: getDefaultFeedItemId(feedCatalog), quantity: '', unit: 'kg' }];
-  });
 
-  // Optional mortality / culling / notes
-  const [showOptional, setShowOptional] = useState<boolean>(
-    Boolean(editingLog && (editingLog.mortality > 0 || editingLog.culling > 0 || editingLog.notes))
+  // Egg count matrix (Total Eggs <-> Trays + Loose Eggs synced)
+  const initTotalEggs = editingLog ? editingLog.eggs_good + editingLog.eggs_broken : 0;
+  const initSplit = splitEggsToTrays(initTotalEggs);
+  const [totalEggsStr, setTotalEggsStr] = useState<string>(editingLog ? String(initTotalEggs) : '');
+  const [traysStr, setTraysStr] = useState<string>(editingLog ? String(initSplit.trays) : '');
+  const [looseEggsStr, setLooseEggsStr] = useState<string>(editingLog ? String(initSplit.loose) : '0');
+  const [damageEggs, setDamageEggs] = useState<string>(editingLog ? String(editingLog.eggs_broken) : '0');
+
+  // Feed stage + split rows (Feed Ingredients + Minerals & Additives)
+  const [feedStage, setFeedStage] = useState<'layer' | 'grower'>(
+    editingLog?.feed_stage === 'grower' ? 'grower' : 'layer'
   );
+  const [ingredientRows, setIngredientRows] = useState<FeedRow[]>([
+    { feed_item_id: '', quantity: '', unit: 'kg' },
+  ]);
+  const [additiveRows, setAdditiveRows] = useState<FeedRow[]>([]);
+
+  // Mortality / Culling / Notes
   const [mortality, setMortality] = useState<string>(editingLog ? String(editingLog.mortality) : '0');
   const [culling, setCulling] = useState<string>(editingLog ? String(editingLog.culling ?? 0) : '0');
   const [notes, setNotes] = useState<string>(editingLog?.notes || '');
-  const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
-  const [existingPhotos, setExistingPhotos] = useState<PhotoMeta[]>(
-    (editingLog?.photos || []).filter((p) => p.photo_kind === 'egg_trays')
-  );
 
-  // One-time bird age editor
+  // Photos: egg trays + mortality
+  const [pendingEggPhotos, setPendingEggPhotos] = useState<PendingPhoto[]>([]);
+  const [existingEggPhotos, setExistingEggPhotos] = useState<PhotoMeta[]>([]);
+  const [pendingMortalityPhotos, setPendingMortalityPhotos] = useState<PendingPhoto[]>([]);
+  const [existingMortalityPhotos, setExistingMortalityPhotos] = useState<PhotoMeta[]>([]);
+
+  // One-time bird age editor (only when shed.age_set is false)
   const [showAgeEditor, setShowAgeEditor] = useState(false);
   const [ageInput, setAgeInput] = useState('');
   const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('weeks');
@@ -122,38 +111,53 @@ export function SupervisorEntryForm({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
+  // Populate rows on edit or once catalog arrives
   useEffect(() => {
+    const ingIds = getItemIdSet(ingredientItems);
+    const addIds = getItemIdSet(additiveItems);
+
     if (editingLog) {
       setShedId(editingLog.shed_id);
       setLogDate(editingLog.log_date);
-      const totalEggs = editingLog.eggs_good + editingLog.eggs_broken;
-      setTraysCollected(Number((totalEggs / EGGS_PER_TRAY).toFixed(2)).toString());
+      const tot = editingLog.eggs_good + editingLog.eggs_broken;
+      const sp = splitEggsToTrays(tot);
+      setTotalEggsStr(String(tot));
+      setTraysStr(String(sp.trays));
+      setLooseEggsStr(String(sp.loose));
       setDamageEggs(String(editingLog.eggs_broken));
-      if (editingLog.feeds && editingLog.feeds.length > 0) {
-        setFeedRows(
-          editingLog.feeds.map((f) => ({
+      setFeedStage(editingLog.feed_stage === 'grower' ? 'grower' : 'layer');
+
+      const feeds = editingLog.feeds || [];
+      const nextIng: FeedRow[] = [];
+      const nextAdd: FeedRow[] = [];
+      for (const f of feeds) {
+        if (addIds.has(f.feed_item_id)) {
+          nextAdd.push({
+            feed_item_id: String(f.feed_item_id),
+            quantity: f.quantity_kg < 1 ? String(Math.round(f.quantity_kg * 1000)) : String(f.quantity_kg),
+            unit: f.quantity_kg < 1 ? 'g' : 'kg',
+          });
+        } else {
+          nextIng.push({
             feed_item_id: String(f.feed_item_id),
             quantity: String(f.quantity_kg),
             unit: 'kg',
-          }))
-        );
-      } else {
-        setFeedRows([
-          {
-            feed_item_id: findFeedItemIdByName(feedCatalog, editingLog.feed_type),
-            quantity: String(editingLog.feed_kg),
-            unit: 'kg',
-          },
-        ]);
+          });
+        }
       }
+      if (nextIng.length === 0 && allIngredientFallback.length > 0 && ingIds.size >= 0) {
+        nextIng.push({ feed_item_id: String(allIngredientFallback[0].id), quantity: '', unit: 'kg' });
+      }
+      setIngredientRows(nextIng.length > 0 ? nextIng : [{ feed_item_id: '', quantity: '', unit: 'kg' }]);
+      setAdditiveRows(nextAdd);
+
       setMortality(String(editingLog.mortality));
       setCulling(String(editingLog.culling ?? 0));
       setNotes(editingLog.notes || '');
-      setShowOptional(
-        editingLog.mortality > 0 || (editingLog.culling ?? 0) > 0 || Boolean(editingLog.notes)
-      );
-      setExistingPhotos((editingLog.photos || []).filter((p) => p.photo_kind === 'egg_trays'));
-      setPendingPhotos([]);
+      setExistingEggPhotos((editingLog.photos || []).filter((p) => p.photo_kind === 'egg_trays'));
+      setExistingMortalityPhotos((editingLog.photos || []).filter((p) => p.photo_kind === 'mortality'));
+      setPendingEggPhotos([]);
+      setPendingMortalityPhotos([]);
       setError('');
       setSuccessMsg('');
     } else if (initialShedId) {
@@ -161,43 +165,61 @@ export function SupervisorEntryForm({
     }
   }, [editingLog, initialShedId, feedCatalog]);
 
+  // Default first ingredient row once catalog loads
   useEffect(() => {
-    if (feedCatalog.length === 0) return;
-    setFeedRows((prev) => {
+    if (allIngredientFallback.length === 0) return;
+    setIngredientRows((prev) => {
       if (prev.length === 1 && !prev[0].feed_item_id) {
-        const defId = getDefaultFeedItemId(feedCatalog);
-        if (defId) return [{ ...prev[0], feed_item_id: defId }];
+        return [{ ...prev[0], feed_item_id: String(allIngredientFallback[0].id) }];
       }
       return prev;
     });
   }, [feedCatalog]);
 
+  // Two-way egg count math handlers
+  const handleTotalEggsChange = (val: string) => {
+    setTotalEggsStr(val);
+    if (val === '') {
+      setTraysStr('');
+      setLooseEggsStr('0');
+      return;
+    }
+    const n = Math.max(0, Math.round(Number(val) || 0));
+    const sp = splitEggsToTrays(n);
+    setTraysStr(String(sp.trays));
+    setLooseEggsStr(String(sp.loose));
+  };
+
+  const handleTraysOrLooseChange = (nextTrays: string, nextLoose: string) => {
+    setTraysStr(nextTrays);
+    setLooseEggsStr(nextLoose);
+    if (nextTrays === '' && nextLoose === '') {
+      setTotalEggsStr('');
+      return;
+    }
+    const tr = Math.max(0, Math.round(Number(nextTrays) || 0));
+    const lo = Math.max(0, Math.round(Number(nextLoose) || 0));
+    const total = tr * EGGS_PER_TRAY + lo;
+    setTotalEggsStr(String(total));
+  };
+
   const selectedShed = sheds.find((s) => s.id === shedId);
-  const totalEggsNum = Math.max(0, Math.round(Number(traysCollected || 0) * EGGS_PER_TRAY));
+  const totalEggsNum = Math.max(0, Math.round(Number(totalEggsStr || 0)));
   const damageNum = Math.max(0, Math.round(Number(damageEggs || 0)));
   const goodEggsNum = Math.max(0, totalEggsNum - damageNum);
-  const totalFeedKg = Number(feedRows.reduce((sum, r) => sum + rowToKg(r), 0).toFixed(2));
+  const mortNum = Math.max(0, Math.round(Number(mortality || 0)));
+  const cullNum = Math.max(0, Math.round(Number(culling || 0)));
 
-  const handleAddFeedRow = () => {
-    const usedIds = new Set(feedRows.map((r) => r.feed_item_id));
-    let nextId = getDefaultFeedItemId(feedCatalog);
-    outer: for (const cat of feedCatalog) {
-      for (const it of cat.items) {
-        if (!usedIds.has(String(it.id))) {
-          nextId = String(it.id);
-          break outer;
-        }
-      }
+  const totalFeedKg = Number(
+    [...ingredientRows, ...additiveRows].reduce((sum, r) => sum + rowToKg(r), 0).toFixed(3)
+  );
+
+  const pickNextUnused = (items: { id: number }[], current: FeedRow[]) => {
+    const used = new Set(current.map((r) => r.feed_item_id));
+    for (const it of items) {
+      if (!used.has(String(it.id))) return String(it.id);
     }
-    setFeedRows((prev) => [...prev, { feed_item_id: nextId, quantity: '', unit: 'kg' }]);
-  };
-
-  const handleFeedRowChange = (index: number, field: keyof FeedRow, value: string) => {
-    setFeedRows((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
-  };
-
-  const handleRemoveFeedRow = (index: number) => {
-    setFeedRows((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
+    return items[0] ? String(items[0].id) : '';
   };
 
   const handleSaveAge = async () => {
@@ -243,23 +265,24 @@ export function SupervisorEntryForm({
     setSuccessMsg('');
     setSubmitting(true);
 
-    const validFeeds = feedRows
+    const validFeeds = [...ingredientRows, ...additiveRows]
       .filter((r) => r.feed_item_id && rowToKg(r) > 0)
       .map((r) => ({
         feed_item_id: Number(r.feed_item_id),
-        quantity_kg: Number(rowToKg(r).toFixed(2)),
+        quantity_kg: Number(rowToKg(r).toFixed(3)),
       }));
 
     const payload = {
       shed_id: shedId,
       log_date: logDate,
       opening_birds: selectedShed?.live_birds ?? undefined,
+      feed_stage: feedStage,
       feed_kg: totalFeedKg,
       feeds: validFeeds,
       eggs_good: goodEggsNum,
       eggs_broken: damageNum,
-      mortality: Math.max(0, Math.round(Number(mortality || 0))),
-      culling: Math.max(0, Math.round(Number(culling || 0))),
+      mortality: mortNum,
+      culling: cullNum,
       notes,
     };
 
@@ -267,8 +290,8 @@ export function SupervisorEntryForm({
       const res = editingLog
         ? await api.updateLog(editingLog.id, payload)
         : await api.createLog(payload);
-      if (pendingPhotos.length > 0 && res.log?.id) {
-        for (const p of pendingPhotos) {
+      if (res.log?.id) {
+        for (const p of pendingEggPhotos) {
           await api.uploadPhoto({
             entity_type: 'daily_log',
             entity_id: res.log.id,
@@ -278,17 +301,34 @@ export function SupervisorEntryForm({
             caption: p.caption,
           });
         }
+        for (const p of pendingMortalityPhotos) {
+          await api.uploadPhoto({
+            entity_type: 'daily_log',
+            entity_id: res.log.id,
+            photo_kind: 'mortality',
+            data_url: p.data_url,
+            original_name: p.original_name,
+            caption: p.caption,
+          });
+        }
       }
       setSuccessMsg(editingLog ? t('logUpdatedMsg') : t('logSubmittedMsg'));
-      setPendingPhotos([]);
+      setPendingEggPhotos([]);
+      setPendingMortalityPhotos([]);
       if (!editingLog) {
-        setTraysCollected('');
+        setTotalEggsStr('');
+        setTraysStr('');
+        setLooseEggsStr('0');
         setDamageEggs('0');
-        setFeedRows([{ feed_item_id: getDefaultFeedItemId(feedCatalog), quantity: '', unit: 'kg' }]);
+        setIngredientRows([
+          { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'kg' },
+        ]);
+        setAdditiveRows([]);
         setMortality('0');
         setCulling('0');
         setNotes('');
-        setExistingPhotos([]);
+        setExistingEggPhotos([]);
+        setExistingMortalityPhotos([]);
       }
       onSaved();
     } catch (err) {
@@ -333,7 +373,7 @@ export function SupervisorEntryForm({
               setShedId(Number(e.target.value));
               setShowAgeEditor(false);
             }}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 disabled:bg-slate-100"
+            className="h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 disabled:bg-slate-100"
           >
             {sheds.map((s) => (
               <option key={s.id} value={s.id}>
@@ -351,7 +391,7 @@ export function SupervisorEntryForm({
             disabled={Boolean(editingLog)}
             value={logDate}
             onChange={(e) => setLogDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 disabled:bg-slate-100"
+            className="h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 disabled:bg-slate-100"
           />
         </div>
 
@@ -416,7 +456,7 @@ export function SupervisorEntryForm({
       </div>
 
       {/* Inline One-Time Bird Age Setter */}
-      {showAgeEditor && selectedShed && (
+      {showAgeEditor && selectedShed && !selectedShed.age_set && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
           <div className="mb-2 text-xs font-semibold text-emerald-900">
             {t('setAgeTitle', { code: selectedShed.code })}
@@ -448,47 +488,65 @@ export function SupervisorEntryForm({
             >
               {t('saveAge')}
             </button>
-            <button
-              type="button"
-              disabled={ageSaving}
-              onClick={handleToggleCull}
-              className={`ml-auto rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                selectedShed.is_culled
-                  ? 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
-                  : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
-              }`}
-            >
-              {selectedShed.is_culled ? t('resumeCounting') : t('markCulled')}
-            </button>
           </div>
         </div>
       )}
 
-      {/* Eggs Section: Trays Collected + Damage Eggs */}
+      {/* Eggs Section: Two-way Total Eggs <-> Trays + Loose Eggs + Damage + Tray Photos */}
       <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-3 text-sm font-semibold text-slate-900">{t('eggsSectionTitle')}</div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-semibold text-slate-900">{t('eggsSectionTitle')}</div>
+          <span className="text-xs text-slate-500">1 {t('trayWord')} = 30 {t('eggsWord')}</span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-600">
-              {t('eggsCollectedTrays')} *
+              {t('totalEggsInputLabel')} *
             </label>
             <input
               type="number"
               required
               min="0"
-              step="0.01"
-              inputMode="decimal"
-              value={traysCollected}
-              onChange={(e) => setTraysCollected(e.target.value)}
-              placeholder="e.g. 160"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              step="1"
+              inputMode="numeric"
+              value={totalEggsStr}
+              onChange={(e) => handleTotalEggsChange(e.target.value)}
+              placeholder="e.g. 3003"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
-            {totalEggsNum > 0 && (
-              <div className="mt-1 text-xs text-slate-500 tabular-nums">
-                = <strong>{fmtNum(totalEggsNum)}</strong> {t('eggsWord')} ({t('goodEggsShort')}:{' '}
-                <strong className="text-emerald-700">{fmtNum(goodEggsNum)}</strong>)
-              </div>
-            )}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">
+              {t('traysCountLabel')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={traysStr}
+              onChange={(e) => handleTraysOrLooseChange(e.target.value, looseEggsStr)}
+              placeholder="e.g. 100"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">
+              {t('looseEggsLabel')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={looseEggsStr}
+              onChange={(e) => handleTraysOrLooseChange(traysStr, e.target.value)}
+              placeholder="0–29"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
           </div>
 
           <div>
@@ -503,28 +561,54 @@ export function SupervisorEntryForm({
               value={damageEggs}
               onChange={(e) => setDamageEggs(e.target.value)}
               placeholder="0"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
         </div>
+
+        {/* Live Tray Matrix Breakdown */}
+        {totalEggsNum > 0 && (
+          <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-slate-500">{t('collectedMatrixLabel')}: </span>
+              <strong className="tabular-nums text-slate-900">
+                {formatTraysAndEggs(totalEggsNum, t('traysShort'), t('eggsWord'))}
+              </strong>
+              <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(totalEggsNum)})</span>
+            </div>
+            <div>
+              <span className="text-slate-500">{t('damageEggs')}: </span>
+              <strong className="tabular-nums text-rose-700">
+                {fmtNum(damageNum)} {t('eggsWord')}
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-500">{t('goodEggsShort')}: </span>
+              <strong className="tabular-nums text-emerald-700">
+                {formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))}
+              </strong>
+              <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(goodEggsNum)})</span>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4">
           <PhotoUploadField
             title={t('eggTrayPhotosTitle')}
             hint={t('eggTrayPhotosHint')}
             photoKind="egg_trays"
-            highlight={totalEggsNum > 0 && pendingPhotos.length === 0 && existingPhotos.length === 0}
-            pending={pendingPhotos}
-            existing={existingPhotos}
-            onAddPending={(p) => setPendingPhotos((prev) => [...prev, p])}
-            onRemovePending={(id) => setPendingPhotos((prev) => prev.filter((p) => p.id !== id))}
+            highlight={totalEggsNum > 0 && pendingEggPhotos.length === 0 && existingEggPhotos.length === 0}
+            pending={pendingEggPhotos}
+            existing={existingEggPhotos}
+            onAddPending={(p) => setPendingEggPhotos((prev) => [...prev, p])}
+            onRemovePending={(id) => setPendingEggPhotos((prev) => prev.filter((p) => p.id !== id))}
             onCaptionChange={(id, caption) =>
-              setPendingPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)))
+              setPendingEggPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)))
             }
             onDeleteExisting={async (photoId) => {
               try {
                 await api.deletePhoto(photoId);
-                setExistingPhotos((prev) => prev.filter((p) => p.id !== photoId));
+                setExistingEggPhotos((prev) => prev.filter((p) => p.id !== photoId));
               } catch (err) {
                 setError(err instanceof Error ? err.message : t('photoUploadFailed'));
               }
@@ -534,162 +618,287 @@ export function SupervisorEntryForm({
         </div>
       </div>
 
-      {/* Feed Ingredient List & Daily Quantity Usage */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-slate-900">{t('feedIngredientsUsage')}</div>
+      {/* Feed Section: Grower / Layer + Feed Ingredients + Minerals & Additives */}
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-slate-900">{t('feedStageLabel')}:</span>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+              {(['layer', 'grower'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFeedStage(st)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    feedStage === st
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {st === 'layer' ? t('layerFeedLabel') : t('growerFeedLabel')}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="text-xs font-medium text-slate-600">
             {t('totalFeedLabel')}{' '}
             <strong className="tabular-nums text-emerald-700">
-              {fmtNum(totalFeedKg, 1)} {t('kg')}
+              {fmtNum(totalFeedKg, totalFeedKg % 1 === 0 ? 0 : 2)} {t('kg')}
             </strong>
           </div>
         </div>
 
-        <div className="space-y-2.5">
-          {feedRows.map((row, idx) => (
-            <div
-              key={idx}
-              className={`grid grid-cols-1 gap-2.5 ${
-                feedRows.length > 1
-                  ? 'sm:grid-cols-[1fr_130px_140px_auto]'
-                  : 'sm:grid-cols-[1fr_130px_140px]'
-              } sm:items-end`}
-            >
-              <div>
-                {idx === 0 && (
-                  <label className="mb-1 block text-xs font-medium text-slate-600">
-                    {t('feedItemLabel')}
-                  </label>
-                )}
+        {/* Feed Ingredients Dropdown Rows */}
+        <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+          <div className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+            {t('feedIngredientsGroup')}
+          </div>
+          <div className="space-y-2">
+            {ingredientRows.map((row, idx) => (
+              <div
+                key={idx}
+                className={`grid grid-cols-1 gap-2 ${
+                  ingredientRows.length > 1
+                    ? 'sm:grid-cols-[1fr_130px_130px_auto]'
+                    : 'sm:grid-cols-[1fr_130px_130px]'
+                }`}
+              >
                 <select
                   value={row.feed_item_id}
-                  onChange={(e) => handleFeedRowChange(idx, 'feed_item_id', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  onChange={(e) =>
+                    setIngredientRows((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, feed_item_id: e.target.value } : r))
+                    )
+                  }
+                  className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600"
                 >
-                  {feedCatalog.map((cat) => (
-                    <optgroup key={cat.id} label={cat.name}>
-                      {cat.items.map((it) => (
+                  {allIngredientFallback.map((it) => (
+                    <option key={it.id} value={String(it.id)}>
+                      {tFeedType(it.name)}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={row.quantity}
+                  onChange={(e) =>
+                    setIngredientRows((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
+                    )
+                  }
+                  placeholder={row.unit === 'bags' ? t('bagsPlaceholder') : t('feedPlaceholder')}
+                  className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
+                />
+
+                <select
+                  value={row.unit}
+                  onChange={(e) =>
+                    setIngredientRows((prev) =>
+                      prev.map((r, i) =>
+                        i === idx ? { ...r, unit: e.target.value as 'kg' | 'g' | 'bags' } : r
+                      )
+                    )
+                  }
+                  className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
+                >
+                  <option value="kg">{t('unitKg')}</option>
+                  <option value="bags">{t('unitBags')}</option>
+                  <option value="g">{t('unitGrams')}</option>
+                </select>
+
+                {ingredientRows.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIngredientRows((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    title={t('removeRow')}
+                    className="inline-flex h-[38px] items-center justify-center rounded-lg border border-slate-200 px-2.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setIngredientRows((prev) => [
+                ...prev,
+                { feed_item_id: pickNextUnused(allIngredientFallback, prev), quantity: '', unit: 'kg' },
+              ])
+            }
+            className="mt-2.5 inline-flex items-center gap-1 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+          >
+            <Plus className="h-3.5 w-3.5" /> {t('addIngredientBtn')}
+          </button>
+        </div>
+
+        {/* Minerals & Additives Dropdown Rows */}
+        {additiveItems.length > 0 && (
+          <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+            <div className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+              {t('mineralsAdditivesGroup')}
+            </div>
+            {additiveRows.length > 0 && (
+              <div className="mb-2.5 space-y-2">
+                {additiveRows.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_130px_130px_auto]"
+                  >
+                    <select
+                      value={row.feed_item_id}
+                      onChange={(e) =>
+                        setAdditiveRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, feed_item_id: e.target.value } : r))
+                        )
+                      }
+                      className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600"
+                    >
+                      {additiveItems.map((it) => (
                         <option key={it.id} value={String(it.id)}>
                           {tFeedType(it.name)}
                         </option>
                       ))}
-                    </optgroup>
-                  ))}
-                </select>
+                    </select>
+
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={row.quantity}
+                      onChange={(e) =>
+                        setAdditiveRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
+                        )
+                      }
+                      placeholder="0"
+                      className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
+                    />
+
+                    <select
+                      value={row.unit}
+                      onChange={(e) =>
+                        setAdditiveRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, unit: e.target.value as 'kg' | 'g' | 'bags' } : r
+                          )
+                        )
+                      }
+                      className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
+                    >
+                      <option value="g">{t('unitGrams')}</option>
+                      <option value="kg">{t('unitKg')}</option>
+                      <option value="bags">{t('unitBags')}</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdditiveRows((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      title={t('removeRow')}
+                      className="inline-flex h-[38px] items-center justify-center rounded-lg border border-slate-200 px-2.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
-
-              <div>
-                {idx === 0 && (
-                  <label className="mb-1 block text-xs font-medium text-slate-600">
-                    {row.unit === 'bags' ? t('unitBags') : t('quantityKg')}
-                  </label>
-                )}
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  inputMode="decimal"
-                  required={idx === 0 && feedRows.length === 1}
-                  value={row.quantity}
-                  onChange={(e) => handleFeedRowChange(idx, 'quantity', e.target.value)}
-                  placeholder={row.unit === 'bags' ? t('bagsPlaceholder') : t('feedPlaceholder')}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              <div>
-                {idx === 0 && (
-                  <label className="mb-1 block text-xs font-medium text-slate-600">
-                    {t('unitLabel')}
-                  </label>
-                )}
-                <select
-                  value={row.unit}
-                  onChange={(e) =>
-                    handleFeedRowChange(idx, 'unit', e.target.value as 'kg' | 'bags')
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                >
-                  <option value="kg">{t('unitKg')}</option>
-                  <option value="bags">{t('unitBags')}</option>
-                </select>
-              </div>
-
-              {feedRows.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => handleRemoveFeedRow(idx)}
-                  title={t('removeRow')}
-                  className="inline-flex h-[38px] items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleAddFeedRow}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-        >
-          <Plus className="h-3.5 w-3.5" /> {t('addAnotherFeed')}
-        </button>
-      </div>
-
-      {/* Collapsible Optional Details */}
-      <div className="rounded-xl border border-slate-200 bg-white">
-        <button
-          type="button"
-          onClick={() => setShowOptional((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
-        >
-          <span>{t('optionalDetails')}</span>
-          {showOptional ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-        </button>
-        {showOptional && (
-          <div className="grid grid-cols-1 gap-4 border-t border-slate-100 p-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                {t('mortalityLabel')}
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                value={mortality}
-                onChange={(e) => setMortality(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                {t('cullingLabel')}
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                value={culling}
-                onChange={(e) => setCulling(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">{t('notes')}</label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-              />
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setAdditiveRows((prev) => [
+                  ...prev,
+                  { feed_item_id: pickNextUnused(additiveItems, prev), quantity: '', unit: 'g' },
+                ])
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-sky-300 bg-sky-50/40 px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-50"
+            >
+              <Plus className="h-3.5 w-3.5" /> {t('addAdditiveBtn')}
+            </button>
           </div>
         )}
+      </div>
+
+      {/* Mortality, Culling & Mortality Photos */}
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="text-sm font-semibold text-slate-900">{t('mortalitySectionTitle')}</div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">
+              {t('mortalityLabel')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={mortality}
+              onChange={(e) => setMortality(e.target.value)}
+              className="h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">
+              {t('cullingLabel')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={culling}
+              onChange={(e) => setCulling(e.target.value)}
+              className="h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('notes')}</label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t('notesPlaceholder')}
+              className="h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+        </div>
+
+        <PhotoUploadField
+          title={t('mortalityPhotos')}
+          hint={t('mortalityPhotoHint')}
+          photoKind="mortality"
+          highlight={mortNum > 0 || cullNum > 0}
+          pending={pendingMortalityPhotos}
+          existing={existingMortalityPhotos}
+          onAddPending={(p) => setPendingMortalityPhotos((prev) => [...prev, p])}
+          onRemovePending={(id) =>
+            setPendingMortalityPhotos((prev) => prev.filter((p) => p.id !== id))
+          }
+          onCaptionChange={(id, caption) =>
+            setPendingMortalityPhotos((prev) =>
+              prev.map((p) => (p.id === id ? { ...p, caption } : p))
+            )
+          }
+          onDeleteExisting={async (photoId) => {
+            try {
+              await api.deletePhoto(photoId);
+              setExistingMortalityPhotos((prev) => prev.filter((p) => p.id !== photoId));
+            } catch (err) {
+              setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+            }
+          }}
+          onError={setError}
+        />
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3 pt-1">

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, IndianRupee } from 'lucide-react';
 import { api } from '../../api';
 import type { DailyRatesResponse, Shed } from '../../types';
-import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
+import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, formatTraysAndEggs, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoBadgeButton } from '../PhotoViewer';
 
@@ -339,8 +339,11 @@ export function DailyRatesProfitTab({
                       <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                         {formatShortDate(r.date)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
-                        {fmtNum(r.eggs_trays, 1)}
+                      <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
+                        <div>{formatTraysAndEggs(r.eggs_good, t('traysShort'), t('eggsWord'))}</div>
+                        <div className="text-[10px] font-normal text-slate-400">
+                          ({fmtNum(r.eggs_good)})
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <PhotoBadgeButton

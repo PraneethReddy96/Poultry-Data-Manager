@@ -272,6 +272,7 @@ export function initDatabase() {
   seedExtrasIfEmpty(db);
   seedFeedCatalog(db);
   backfillFeedItems(db);
+  syncClientFeedCatalog(db);
   seedRatesIfEmpty(db);
   return db;
 }
@@ -288,6 +289,7 @@ function migrateSchema(db) {
     ['sales_value', 'REAL NOT NULL DEFAULT 0'],
     ['buyer_name', "TEXT DEFAULT ''"],
     ['supervisor_remarks', "TEXT DEFAULT ''"],
+    ['feed_stage', "TEXT NOT NULL DEFAULT 'layer'"],
   ];
   for (const [col, def] of newCols) {
     if (!existingCols.has(col)) {
@@ -431,9 +433,9 @@ function seedExtrasIfEmpty(db) {
       INSERT INTO feed_stock_txns (txn_date, shed_id, txn_type, feed_type, quantity_kg, cost_per_kg, supplier, notes, created_by)
       VALUES (?, NULL, 'in', ?, ?, ?, ?, ?, ?)
     `);
-    insertTxn.run(addDays(today, -32), 'Layer Mash', Math.round(basePurchase * 0.55), 31.5, 'Godrej Agrovet', 'Opening monthly stock', owner.id);
-    insertTxn.run(addDays(today, -15), 'Layer Mash', Math.round(basePurchase * 0.3), 32.0, 'Suguna Feeds', 'Mid-month refill (bulk bags)', owner.id);
-    insertTxn.run(addDays(today, -4), 'Layer Mash', Math.round(basePurchase * 0.15), 32.2, 'Godrej Agrovet', 'Weekly top-up', owner.id);
+    insertTxn.run(addDays(today, -32), 'Layer', Math.round(basePurchase * 0.55), 31.5, 'Godrej Agrovet', 'Opening monthly stock', owner.id);
+    insertTxn.run(addDays(today, -15), 'Layer', Math.round(basePurchase * 0.3), 32.0, 'Suguna Feeds', 'Mid-month refill (bulk bags)', owner.id);
+    insertTxn.run(addDays(today, -4), 'Layer', Math.round(basePurchase * 0.15), 32.2, 'Godrej Agrovet', 'Weekly top-up', owner.id);
   }
 
   const medCount = db.prepare('SELECT COUNT(*) AS cnt FROM medicine_logs').get().cnt;
@@ -755,7 +757,7 @@ function seedIfEmpty(db) {
           logDate,
           s.workerId,
           feedKg,
-          'Layer Mash',
+          'Layer',
           eggsGood,
           eggsBroken,
           mortality,
@@ -781,24 +783,93 @@ function seedIfEmpty(db) {
 
 // ================= FEED CATALOG (categories + items) =================
 const DEFAULT_FEED_CATALOG = [
-  { name: 'Complete Feed', items: ['Layer Mash', 'Pre-Layer', 'Grower', 'Starter', 'Broiler Finisher'] },
-  { name: 'Grains / Energy', items: ['Maize (Corn)', 'Broken Rice', 'Bajra', 'De-oiled Rice Bran'] },
-  { name: 'Protein Meals', items: ['Soybean Meal (Soya DOC)', 'Sunflower DOC', 'Fish Meal', 'Groundnut Cake'] },
+  { name: 'Feed Type', items: ['Grower', 'Layer'] },
+  {
+    name: 'Feed Ingredients',
+    items: [
+      'Maize',
+      'Parmal Broken Rice',
+      'Soya DOC',
+      'Groundnut DOC',
+      'Sunflower DOC',
+      'DORB (Rice Bran)',
+      'DDGS',
+      'Rapeseed',
+      'Stone',
+      'Jowar',
+      'Fish Meal',
+      'Salt',
+    ],
+  },
   {
     name: 'Minerals & Additives',
-    items: ['Shell Grit (Calcium)', 'Dicalcium Phosphate (DCP)', 'Salt', 'Vitamin-Mineral Premix', 'Toxin Binder'],
+    items: [
+      'DCP-MCP',
+      'DL-Methionine',
+      'Lysine',
+      'TM',
+      'Toxin Binder',
+      'Vitamin Premix',
+      'Phytase',
+      'CC',
+      'Liv52',
+      'SD Fire',
+    ],
   },
 ];
 
 function seedFeedCatalog(db) {
   const count = db.prepare('SELECT COUNT(*) AS cnt FROM feed_categories').get().cnt;
   if (count > 0) return;
-  const insertCat = db.prepare('INSERT INTO feed_categories (name, sort_order) VALUES (?, ?)');
-  const insertItem = db.prepare('INSERT OR IGNORE INTO feed_items (category_id, name) VALUES (?, ?)');
+  const insertCat = db.prepare('INSERT INTO feed_categories (name, sort_order, active) VALUES (?, ?, 1)');
+  const insertItem = db.prepare('INSERT OR IGNORE INTO feed_items (category_id, name, active) VALUES (?, ?, 1)');
   DEFAULT_FEED_CATALOG.forEach((cat, idx) => {
     const catId = Number(insertCat.run(cat.name, idx + 1).lastInsertRowid);
     for (const item of cat.items) insertItem.run(catId, item);
   });
+}
+
+// Safely migrates existing DBs to the client's exact 3-group feed catalog without breaking historical FKs
+function syncClientFeedCatalog(db) {
+  const hasDorbCombined = db.prepare("SELECT id FROM feed_items WHERE name = 'DORB (Rice Bran)' AND active = 1").get();
+  const hasParmal = db.prepare("SELECT id FROM feed_items WHERE name = 'Parmal Broken Rice' AND active = 1").get();
+  const hasSoya = db.prepare("SELECT id FROM feed_items WHERE name = 'Soya DOC' AND active = 1").get();
+  const hasLayer = db.prepare("SELECT id FROM feed_items WHERE name = 'Layer' AND active = 1").get();
+  const hasLiv52 = db.prepare("SELECT id FROM feed_items WHERE name = 'Liv52' AND active = 1").get();
+  if (hasDorbCombined && hasParmal && hasSoya && hasLayer && hasLiv52) return;
+
+  db.exec('BEGIN');
+  try {
+    // Archive old categories & items safely (keeps historical foreign keys intact)
+    db.exec('UPDATE feed_categories SET active = 0;');
+    db.exec('UPDATE feed_items SET active = 0;');
+
+    DEFAULT_FEED_CATALOG.forEach((cat, idx) => {
+      let row = db.prepare('SELECT id FROM feed_categories WHERE name = ?').get(cat.name);
+      if (row) {
+        db.prepare('UPDATE feed_categories SET sort_order = ?, active = 1 WHERE id = ?').run(idx + 1, row.id);
+      } else {
+        const info = db
+          .prepare('INSERT INTO feed_categories (name, sort_order, active) VALUES (?, ?, 1)')
+          .run(cat.name, idx + 1);
+        row = { id: Number(info.lastInsertRowid) };
+      }
+
+      for (const itemName of cat.items) {
+        const existingItem = db.prepare('SELECT id FROM feed_items WHERE name = ?').get(itemName);
+        if (existingItem) {
+          db.prepare('UPDATE feed_items SET category_id = ?, active = 1 WHERE id = ?').run(row.id, existingItem.id);
+        } else {
+          db.prepare('INSERT INTO feed_items (category_id, name, active) VALUES (?, ?, 1)').run(row.id, itemName);
+        }
+      }
+    });
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 export function ensureFeedItemByName(db, rawName) {
@@ -855,24 +926,30 @@ function seedRatesIfEmpty(db) {
   const itemRateCount = db.prepare('SELECT COUNT(*) AS cnt FROM feed_item_rates').get().cnt;
   if (itemRateCount === 0) {
     const defaults = new Map([
-      ['Layer Mash', 32],
-      ['Pre-Layer', 33],
+      ['Layer', 32],
       ['Grower', 30],
-      ['Starter', 35],
-      ['Broiler Finisher', 36],
-      ['Maize (Corn)', 24],
-      ['Broken Rice', 22],
-      ['Bajra', 25],
-      ['De-oiled Rice Bran', 18],
-      ['Soybean Meal (Soya DOC)', 46],
+      ['Maize', 24],
+      ['Parmal Broken Rice', 22],
+      ['Soya DOC', 46],
+      ['Groundnut DOC', 42],
       ['Sunflower DOC', 34],
+      ['DORB (Rice Bran)', 18],
+      ['DDGS', 28],
+      ['Rapeseed', 36],
+      ['Stone', 12],
+      ['Jowar', 26],
       ['Fish Meal', 65],
-      ['Groundnut Cake', 42],
-      ['Shell Grit (Calcium)', 12],
-      ['Dicalcium Phosphate (DCP)', 48],
       ['Salt', 8],
-      ['Vitamin-Mineral Premix', 180],
+      ['DCP-MCP', 48],
+      ['DL-Methionine', 240],
+      ['Lysine', 135],
+      ['TM', 95],
       ['Toxin Binder', 95],
+      ['Vitamin Premix', 180],
+      ['Phytase', 220],
+      ['CC', 110],
+      ['Liv52', 160],
+      ['SD Fire', 140],
     ]);
     const items = db.prepare('SELECT id, name FROM feed_items').all();
     const ins = db.prepare(

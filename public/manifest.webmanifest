@@ -1,6 +1,6 @@
 {
-  "name": "FlockLedger — Poultry Farm Management",
-  "short_name": "FlockLedger",
+  "name": "Beyond AgriTech — Poultry Farm Management",
+  "short_name": "Beyond AgriTech",
   "description": "Simple daily poultry farm tracking for workers, supervisors, and owners",
   "start_url": "/",
   "display": "standalone",

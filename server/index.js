@@ -899,8 +899,10 @@ app.get('/api/logs/export.csv', requireAuth, requireRole('supervisor', 'owner'),
 app.post('/api/logs', requireAuth, (req, res) => {
   const shedId = Number(req.body?.shed_id);
   const logDate = String(req.body?.log_date || toLocalDateStr()).trim();
-  let feedKg = Number(req.body?.feed_kg);
-  let feedType = String(req.body?.feed_type || 'Layer Mash').trim();
+  const feedKgInput = Number(req.body?.feed_kg);
+  let feedKg = feedKgInput;
+  let feedType = String(req.body?.feed_type || 'Layer Feed').trim();
+  const feedStage = req.body?.feed_stage === 'grower' ? 'grower' : 'layer';
   const feedRowsInput = parseFeedRows(req.body?.feeds);
   let feedRows = [];
   if (feedRowsInput && feedRowsInput.length > 0) {
@@ -978,12 +980,12 @@ app.post('/api/logs', requireAuth, (req, res) => {
   const result = db
     .prepare(
       `INSERT INTO daily_logs (
-        shed_id, log_date, submitted_by, opening_birds, feed_kg, feed_type,
+        shed_id, log_date, submitted_by, opening_birds, feed_kg, feed_type, feed_stage,
         eggs_good, eggs_broken, mortality, culling,
         eggs_sold, sale_rate, sales_value, buyer_name, supervisor_remarks,
         vaccine_done, vaccine_schedule_id, vaccine_name, vaccine_method, vaccine_batch,
         notes, status, reviewed_by, reviewed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       shedId,
@@ -992,6 +994,7 @@ app.post('/api/logs', requireAuth, (req, res) => {
       openingBirds,
       feedKg,
       feedType,
+      feedStage,
       Math.round(eggsGood),
       Math.round(eggsBroken),
       Math.round(mortality),
@@ -1059,6 +1062,10 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
       : existing.opening_birds;
   let feedKg = req.body?.feed_kg != null ? Number(req.body.feed_kg) : existing.feed_kg;
   let feedType = req.body?.feed_type != null ? String(req.body.feed_type).trim() : existing.feed_type;
+  const feedStage =
+    req.body?.feed_stage === 'grower' || req.body?.feed_stage === 'layer'
+      ? req.body.feed_stage
+      : existing.feed_stage || 'layer';
   const feedRowsInput = parseFeedRows(req.body?.feeds);
   let replaceFeeds = null;
   if (feedRowsInput) {
@@ -1148,7 +1155,7 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
 
   db.prepare(
     `UPDATE daily_logs
-     SET opening_birds = ?, feed_kg = ?, feed_type = ?, eggs_good = ?, eggs_broken = ?,
+     SET opening_birds = ?, feed_kg = ?, feed_type = ?, feed_stage = ?, eggs_good = ?, eggs_broken = ?,
          mortality = ?, culling = ?, eggs_sold = ?, sale_rate = ?, sales_value = ?,
          buyer_name = ?, supervisor_remarks = ?,
          vaccine_done = ?, vaccine_schedule_id = ?, vaccine_name = ?, vaccine_method = ?, vaccine_batch = ?,
@@ -1159,6 +1166,7 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
     openingBirds,
     feedKg,
     feedType,
+    feedStage,
     eggsGood,
     eggsBroken,
     mortality,
@@ -2692,7 +2700,7 @@ app.delete('/api/photos/:id', requireAuth, (req, res) => {
 app.get('/api/backup.json', requireAuth, requireRole('owner'), (_req, res) => {
   const backup = {
     exported_at: new Date().toISOString(),
-    app: 'FlockLedger',
+    app: 'Beyond AgriTech',
     farms: db.prepare('SELECT * FROM farms ORDER BY id ASC').all(),
     sheds: db.prepare('SELECT * FROM sheds').all(),
     users: db.prepare('SELECT id, name, email, role, phone, farm_id, active, created_at FROM users').all(),
@@ -2712,7 +2720,7 @@ app.get('/api/backup.json', requireAuth, requireRole('owner'), (_req, res) => {
       .all(),
   };
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="flockledger-backup-${toLocalDateStr()}.json"`);
+  res.setHeader('Content-Disposition', `attachment; filename="beyond-agritech-backup-${toLocalDateStr()}.json"`);
   res.send(JSON.stringify(backup, null, 2));
 });
 
@@ -2964,5 +2972,5 @@ app.use((err, _req, res, _next) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`FlockLedger API server running on http://0.0.0.0:${PORT}`);
+  console.log(`Beyond AgriTech API server running on http://0.0.0.0:${PORT}`);
 });

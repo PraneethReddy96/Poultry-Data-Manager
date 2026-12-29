@@ -135,7 +135,7 @@ export function UsersTab({ users, farms, currentUserId, onRefresh, onError }: Us
   const buildShareText = (c: CredentialPopup) => {
     const loginId = c.phone || c.email;
     return [
-      `FlockLedger (${roleLabel(c.role)} Login)`,
+      `Beyond AgriTech (${roleLabel(c.role)} Login)`,
       c.farmName ? `Farm: ${c.farmName}` : '',
       `Name: ${c.name}`,
       `App: ${window.location.origin}`,

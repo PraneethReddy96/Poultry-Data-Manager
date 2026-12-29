@@ -52,6 +52,23 @@ export function fmtRupees(n: number, decimals = 0): string {
   })}`;
 }
 
-export const FEED_TYPES = ['Layer Mash', 'Pre-Layer', 'Grower', 'Starter', 'Broiler Finisher', 'Custom'];
+export const EGGS_PER_TRAY = 30;
+
+export function splitEggsToTrays(eggs: number): { trays: number; loose: number; total: number } {
+  const total = Math.max(0, Math.round(eggs || 0));
+  return {
+    trays: Math.floor(total / EGGS_PER_TRAY),
+    loose: total % EGGS_PER_TRAY,
+    total,
+  };
+}
+
+export function formatTraysAndEggs(eggs: number, trayWord = 'trays', eggWord = 'eggs'): string {
+  const { trays, loose } = splitEggsToTrays(eggs);
+  if (loose === 0) return `${fmtNum(trays)} ${trayWord}`;
+  return `${fmtNum(trays)} ${trayWord} + ${loose} ${eggWord}`;
+}
+
+export const FEED_TYPES = ['Layer', 'Grower'];
 export const VACCINE_METHODS = ['Drinking Water', 'Eye Drop', 'Injection (IM)', 'Injection (SC)', 'Spray', 'Wing Web'];
 export const BIRD_TYPES = ['Layer', 'Broiler', 'Pullet', 'Breeder'];

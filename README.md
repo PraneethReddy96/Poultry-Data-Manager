@@ -1,4 +1,4 @@
-# FlockLedger — Poultry Farm Management App
+# Beyond AgriTech — Poultry Farm Management App
 
 A clean, practical poultry management web application with **Worker**, **Supervisor**, and **Owner** logins, support for **N number of sheds**, daily logging, vaccine scheduling, and farm analytics.
 

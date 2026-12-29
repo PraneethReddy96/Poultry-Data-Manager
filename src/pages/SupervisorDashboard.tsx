@@ -7,7 +7,7 @@ import { SupervisorEntryForm } from '../components/SupervisorEntryForm';
 import { FeedLoadForm } from '../components/FeedLoadForm';
 import { LogStatusBadge } from '../components/StatusBadge';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { fmtNum, formatShortDate } from '../utils/format';
+import { fmtNum, formatShortDate, formatTraysAndEggs } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SupervisorDashboardProps {
@@ -257,8 +257,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                 ) : (
                   logs.map((log) => {
                     const shed = shedById.get(log.shed_id);
-                    const totalTrays = (log.eggs_good + log.eggs_broken) / 30;
-                    const trayPhotos = (log.photos || []).filter((p) => p.photo_kind === 'egg_trays');
+                    const totalEggs = log.eggs_good + log.eggs_broken;
                     return (
                       <tr key={log.id} className="hover:bg-slate-50/70">
                         <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
@@ -268,13 +267,13 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 tabular-nums">
                           {shed ? `${shed.age_weeks} ${t('weeksShort')}` : '—'}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
-                          {fmtNum(totalTrays, 1)}
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
+                          {formatTraysAndEggs(totalEggs, t('traysShort'), t('eggsWord'))}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
                           <PhotoBadgeButton
-                            photos={trayPhotos.length > 0 ? trayPhotos : log.photos}
-                            title={`${log.shed_code} · ${t('eggTrayPhotosTitle')} (${formatShortDate(log.log_date)})`}
+                            photos={log.photos}
+                            title={`${log.shed_code} · ${t('photosLabel')} (${formatShortDate(log.log_date)})`}
                             onDelete={async (photoId) => {
                               try {
                                 await api.deletePhoto(photoId);
