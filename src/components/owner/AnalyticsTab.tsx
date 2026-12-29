@@ -14,7 +14,7 @@ import {
 } from 'recharts';
 import { AlertTriangle, Clock, Download } from 'lucide-react';
 import type { AnalyticsResponse, Shed } from '../../types';
-import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
+import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, formatTraysAndEggs, todayLocal } from '../../utils/format';
 import { api } from '../../api';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -178,7 +178,10 @@ export function AnalyticsTab({
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
             {fmtNum(kpis?.totalEggs ?? 0)}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
+            {formatTraysAndEggs(kpis?.totalEggs ?? 0, t('traysShort'), t('eggsWord'))}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500">
             {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
           </div>
         </div>
@@ -234,8 +237,10 @@ export function AnalyticsTab({
           <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
             {fmtRupees(kpis?.totalEggRevenue ?? 0)}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500">
-            {fmtNum(kpis?.totalEggTrays ?? 0, 1)} {t('traysShort')} · ₹{fmtNum(kpis?.latestEggRatePerTray ?? 0, 0)}/{t('trayWord')}
+          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {formatTraysAndEggs(kpis?.goodEggs ?? 0, t('traysShort'), t('eggsWord'))} ·{' '}
+            {fmtRupees(kpis?.latestEggRatePerTray ?? 0, 0)}/{t('trayWord')} (
+            {fmtRupees((kpis?.latestEggRatePerTray ?? 0) / 30, 2)}/{t('eggSingular')})
           </div>
         </div>
 
@@ -488,8 +493,8 @@ export function AnalyticsTab({
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
                       {fmtNum(f.live_birds)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
-                      {fmtNum(f.eggs_trays, 1)}
+                    <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
+                      {formatTraysAndEggs(Math.round(f.eggs_trays * 30), t('traysShort'), t('eggsWord'))}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
                       {fmtNum(f.feed_kg, 1)}
@@ -549,8 +554,11 @@ export function AnalyticsTab({
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
                     {row.days_logged}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums font-medium">
-                    {fmtNum(row.eggs_total)}
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                    <div className="font-medium text-slate-900">{fmtNum(row.eggs_total)}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {formatTraysAndEggs(row.eggs_total, t('traysShort'), t('eggsWord'))}
+                    </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums font-semibold text-emerald-700">
                     {fmtNum(row.lay_rate_pct, 1)}%

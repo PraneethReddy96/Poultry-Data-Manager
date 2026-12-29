@@ -1,5 +1,5 @@
 import type { EggStockResponse } from '../../types';
-import { fmtNum, formatShortDate } from '../../utils/format';
+import { fmtNum, formatShortDate, formatTraysAndEggs } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface EggStockTabProps {
@@ -19,8 +19,8 @@ export function EggStockTab({ data }: EggStockTabProps) {
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
             {fmtNum(s?.current_stock_eggs ?? 0)}
           </div>
-          <div className="mt-1 text-xs text-emerald-700">
-            {t('traysCount', { count: fmtNum(s?.current_stock_trays ?? 0, 1) })}
+          <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
+            {formatTraysAndEggs(s?.current_stock_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>
 
@@ -29,6 +29,9 @@ export function EggStockTab({ data }: EggStockTabProps) {
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
             {fmtNum(s?.total_good_eggs ?? 0)}
           </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {formatTraysAndEggs(s?.total_good_eggs ?? 0, t('traysShort'), t('eggsWord'))}
+          </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -36,12 +39,18 @@ export function EggStockTab({ data }: EggStockTabProps) {
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
             {fmtNum(s?.total_sold_eggs ?? 0)}
           </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {formatTraysAndEggs(s?.total_sold_eggs ?? 0, t('traysShort'), t('eggsWord'))}
+          </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-medium text-slate-500">{t('totalBrokenEggs')}</div>
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-amber-700">
             {fmtNum(s?.total_broken_eggs ?? 0)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {formatTraysAndEggs(s?.total_broken_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>
       </div>

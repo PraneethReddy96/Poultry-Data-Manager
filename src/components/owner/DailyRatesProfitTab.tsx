@@ -379,6 +379,11 @@ export function DailyRatesProfitTab({
                           placeholder={String(r.effective_egg_rate || 0)}
                           className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-sm tabular-nums outline-none focus:border-emerald-600"
                         />
+                        {live.eggRate > 0 && (
+                          <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+                            {fmtRupees(live.eggRate / 30, 2)} / {t('eggSingular')}
+                          </div>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2 text-right">
                         <input
