@@ -433,6 +433,7 @@ const en = {
   unitLabel: 'Unit',
   unitKg: 'kg',
   unitBags: 'Bags (50 kg)',
+  unitBags25: 'Bags (25 kg)',
   feedUsedSimple: 'Feed Used',
   bagsPlaceholder: 'e.g. 10',
 
@@ -1031,6 +1032,7 @@ const te: TranslationDict = {
   unitLabel: 'యూనిట్',
   unitKg: 'కిలోలు (kg)',
   unitBags: 'బస్తాలు (50 కిలోలు)',
+  unitBags25: 'బస్తాలు (25 కిలోలు)',
   feedUsedSimple: 'వాడిన మేత',
   bagsPlaceholder: 'ఉదా: 10',
 
@@ -1627,6 +1629,7 @@ const hi: TranslationDict = {
   unitLabel: 'इकाई',
   unitKg: 'किलो (kg)',
   unitBags: 'बोरी (50 किलो)',
+  unitBags25: 'बोरी (25 किलो)',
   feedUsedSimple: 'इस्तेमाल किया गया दाना',
   bagsPlaceholder: 'जैसे: 10',
 

@@ -175,14 +175,11 @@ export function AnalyticsTab({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-medium text-slate-500">{t('totalEggs')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.totalEggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
+          <div className="mt-1.5 text-lg font-semibold leading-snug tabular-nums text-slate-900">
             {formatTraysAndEggs(kpis?.totalEggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500">
-            {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
+          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+            {fmtNum(kpis?.totalEggs ?? 0)} {t('eggsWord')} · {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
           </div>
         </div>
 

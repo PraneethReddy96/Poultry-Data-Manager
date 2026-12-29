@@ -6,7 +6,10 @@ import { fmtNum, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 import { PhotoUploadField } from './PhotoUploadField';
 
-const BAG_WEIGHT_KG = 50;
+const BAG_50_KG = 50;
+const BAG_25_KG = 25;
+
+type FeedLoadUnit = 'kg' | 'bags25' | 'bags50';
 
 interface FeedLoadFormProps {
   feedCatalog: FeedCategory[];
@@ -39,7 +42,7 @@ export function FeedLoadForm({
     getFirstFeedItemId(feedCatalog)
   );
   const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState<'kg' | 'bags'>('kg');
+  const [unit, setUnit] = useState<FeedLoadUnit>('kg');
   const [costPerKg, setCostPerKg] = useState('');
   const [supplier, setSupplier] = useState('');
   const [notes, setNotes] = useState('');
@@ -56,7 +59,12 @@ export function FeedLoadForm({
   }, [feedCatalog, selectedFeedItemId]);
 
   const rawQty = Number(quantity || 0);
-  const quantityKg = unit === 'bags' ? Number((rawQty * BAG_WEIGHT_KG).toFixed(2)) : rawQty;
+  const quantityKg =
+    unit === 'bags50'
+      ? Number((rawQty * BAG_50_KG).toFixed(2))
+      : unit === 'bags25'
+      ? Number((rawQty * BAG_25_KG).toFixed(2))
+      : rawQty;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -194,19 +202,20 @@ export function FeedLoadForm({
               inputMode="decimal"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder={unit === 'bags' ? t('bagsPlaceholder') : 'e.g. 5000'}
+              placeholder={unit === 'kg' ? 'e.g. 5000' : t('bagsPlaceholder')}
               className="h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
             <select
               value={unit}
-              onChange={(e) => setUnit(e.target.value as 'kg' | 'bags')}
-              className="h-[40px] w-28 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              onChange={(e) => setUnit(e.target.value as FeedLoadUnit)}
+              className="h-[40px] w-32 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
               <option value="kg">{t('unitKg')}</option>
-              <option value="bags">{t('unitBags')}</option>
+              <option value="bags25">{t('unitBags25')}</option>
+              <option value="bags50">{t('unitBags')}</option>
             </select>
           </div>
-          {unit === 'bags' && rawQty > 0 && (
+          {unit !== 'kg' && rawQty > 0 && (
             <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
               = {fmtNum(quantityKg, 1)} {t('kg')}
             </div>

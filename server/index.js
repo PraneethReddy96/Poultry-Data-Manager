@@ -455,6 +455,7 @@ app.get('/api/farms', requireAuth, (req, res) => {
       supervisor_count: supCount,
       missing_today: missingToday,
       today_eggs_trays: Number((todayGood / 30).toFixed(1)),
+      today_good_eggs: todayGood,
       today_damage_eggs: todayBroken,
       today_feed_kg: Number(todayFeed.toFixed(1)),
     };

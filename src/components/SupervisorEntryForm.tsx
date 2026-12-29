@@ -19,17 +19,21 @@ import {
 } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
-const BAG_WEIGHT_KG = 50;
+const BAG_50_KG = 50;
+const BAG_25_KG = 25;
+
+type FeedUnit = 'kg' | 'g' | 'bags25' | 'bags50';
 
 interface FeedRow {
   feed_item_id: string;
   quantity: string;
-  unit: 'kg' | 'g' | 'bags';
+  unit: FeedUnit;
 }
 
 function rowToKg(row: FeedRow): number {
   const q = Math.max(0, Number(row.quantity || 0));
-  if (row.unit === 'bags') return q * BAG_WEIGHT_KG;
+  if (row.unit === 'bags50') return q * BAG_50_KG;
+  if (row.unit === 'bags25') return q * BAG_25_KG;
   if (row.unit === 'g') return q / 1000;
   return q;
 }
@@ -690,7 +694,7 @@ export function SupervisorEntryForm({
                       prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
                     )
                   }
-                  placeholder={row.unit === 'bags' ? t('bagsPlaceholder') : t('feedPlaceholder')}
+                  placeholder={row.unit === 'bags25' || row.unit === 'bags50' ? t('bagsPlaceholder') : t('feedPlaceholder')}
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
                 />
 
@@ -699,14 +703,15 @@ export function SupervisorEntryForm({
                   onChange={(e) =>
                     setIngredientRows((prev) =>
                       prev.map((r, i) =>
-                        i === idx ? { ...r, unit: e.target.value as 'kg' | 'g' | 'bags' } : r
+                        i === idx ? { ...r, unit: e.target.value as FeedUnit } : r
                       )
                     )
                   }
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
                 >
                   <option value="kg">{t('unitKg')}</option>
-                  <option value="bags">{t('unitBags')}</option>
+                  <option value="bags25">{t('unitBags25')}</option>
+                  <option value="bags50">{t('unitBags')}</option>
                   <option value="g">{t('unitGrams')}</option>
                 </select>
 
@@ -788,7 +793,7 @@ export function SupervisorEntryForm({
                       onChange={(e) =>
                         setAdditiveRows((prev) =>
                           prev.map((r, i) =>
-                            i === idx ? { ...r, unit: e.target.value as 'kg' | 'g' | 'bags' } : r
+                            i === idx ? { ...r, unit: e.target.value as FeedUnit } : r
                           )
                         )
                       }
@@ -796,7 +801,8 @@ export function SupervisorEntryForm({
                     >
                       <option value="g">{t('unitGrams')}</option>
                       <option value="kg">{t('unitKg')}</option>
-                      <option value="bags">{t('unitBags')}</option>
+                      <option value="bags25">{t('unitBags25')}</option>
+                      <option value="bags50">{t('unitBags')}</option>
                     </select>
 
                     <button

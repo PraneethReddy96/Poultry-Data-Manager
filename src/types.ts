@@ -12,6 +12,7 @@ export interface Farm {
   supervisor_count?: number;
   missing_today?: number;
   today_eggs_trays?: number;
+  today_good_eggs?: number;
   today_damage_eggs?: number;
   today_feed_kg?: number;
   created_at?: string;

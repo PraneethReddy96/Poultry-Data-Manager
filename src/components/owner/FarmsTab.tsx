@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Pencil, X, Building2, ArrowRight, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm } from '../../types';
-import { fmtNum } from '../../utils/format';
+import { fmtNum, formatTraysAndEggs } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface FarmsTabProps {
@@ -218,7 +218,11 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
               <div>
                 <div className="text-slate-500">{t('todayTraysLabel')}</div>
                 <div className="mt-0.5 font-semibold tabular-nums text-emerald-700">
-                  {fmtNum(f.today_eggs_trays ?? 0, 1)}
+                  {formatTraysAndEggs(
+                    f.today_good_eggs ?? Math.round((f.today_eggs_trays ?? 0) * 30),
+                    t('traysShort'),
+                    t('eggsWord')
+                  )}
                 </div>
               </div>
               <div>

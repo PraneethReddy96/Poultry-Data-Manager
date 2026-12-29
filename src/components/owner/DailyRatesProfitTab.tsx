@@ -81,14 +81,14 @@ export function DailyRatesProfitTab({
   const totals = rows.reduce(
     (acc, r) => {
       const live = computeLiveRow(r);
-      acc.trays += r.eggs_trays;
+      acc.goodEggs += r.eggs_good;
       acc.feedKg += r.feed_kg;
       acc.revenue += live.revenue;
       acc.feedCost += live.feedCost;
       acc.profit += live.profit;
       return acc;
     },
-    { trays: 0, feedKg: 0, revenue: 0, feedCost: 0, profit: 0 }
+    { goodEggs: 0, feedKg: 0, revenue: 0, feedCost: 0, profit: 0 }
   );
 
   const handleSaveRow = async (date: string) => {
@@ -193,8 +193,11 @@ export function DailyRatesProfitTab({
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-medium text-slate-500">{t('goodTraysKpi')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(totals.trays, 1)}
+          <div className="mt-1 text-base font-semibold tabular-nums text-slate-900">
+            {formatTraysAndEggs(totals.goodEggs, t('traysShort'), t('eggsWord'))}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+            ({fmtNum(totals.goodEggs)} {t('eggsWord')})
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
