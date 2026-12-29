@@ -3,7 +3,7 @@ import { Plus, Pencil, Archive, X, CalendarClock } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm, Shed } from '../../types';
 import { LogStatusBadge } from '../StatusBadge';
-import { BIRD_TYPES, fmtNum, formatShortDate, todayLocal } from '../../utils/format';
+import { BIRD_TYPES, fmtNum, formatBirdAge, formatShortDate, splitDaysToWeeksDays, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface ShedsTabProps {
@@ -31,10 +31,10 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Quick inline Set Bird Age editor per shed card
+  // Quick inline Set Bird Age editor per shed card (Weeks + Days 0–6)
   const [ageShedId, setAgeShedId] = useState<number | null>(null);
-  const [ageVal, setAgeVal] = useState('');
-  const [ageUnit, setAgeUnit] = useState<'weeks' | 'days'>('weeks');
+  const [ageWeeksVal, setAgeWeeksVal] = useState('');
+  const [ageDaysVal, setAgeDaysVal] = useState('0');
   const [ageSaving, setAgeSaving] = useState(false);
 
   const activeFarms = farms.filter((f) => f.active);
@@ -103,14 +103,17 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
   };
 
   const handleSaveAge = async (shedId: number) => {
-    const raw = Number(ageVal);
-    if (Number.isNaN(raw) || raw < 0 || !ageVal) return;
-    const ageDays = Math.round(ageUnit === 'weeks' ? raw * 7 : raw);
+    if (ageWeeksVal === '' && ageDaysVal === '') return;
+    const wk = Math.max(0, Math.round(Number(ageWeeksVal || 0)));
+    const dy = Math.max(0, Math.round(Number(ageDaysVal || 0)));
+    if (Number.isNaN(wk) || Number.isNaN(dy)) return;
+    const ageDays = wk * 7 + dy;
     setAgeSaving(true);
     try {
       await api.setShedAge(shedId, ageDays, true);
       setAgeShedId(null);
-      setAgeVal('');
+      setAgeWeeksVal('');
+      setAgeDaysVal('0');
       onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -343,9 +346,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               <div className="min-w-0">
                 <div className="truncate text-slate-500">{t('flockAge')}</div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-slate-900">
-                  <span>
-                    {shed.age_weeks} {t('weeksShort')}
-                  </span>
+                  <span>{formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))}</span>
                   {shed.is_culled && (
                     <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
                       {t('culledBadge')}
@@ -377,36 +378,50 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                 <div className="mb-2 text-xs font-medium text-emerald-900">
                   {t('setAgeTitle', { code: shed.code })}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={ageVal}
-                    onChange={(e) => setAgeVal(e.target.value)}
-                    placeholder={ageUnit === 'weeks' ? 'e.g. 28' : 'e.g. 196'}
-                    className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
-                  />
-                  <select
-                    value={ageUnit}
-                    onChange={(e) => setAgeUnit(e.target.value as 'weeks' | 'days')}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none focus:border-emerald-600"
-                  >
-                    <option value="weeks">{t('weeksUnit')}</option>
-                    <option value="days">{t('daysUnit')}</option>
-                  </select>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                      {t('weeksUnit')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={ageWeeksVal}
+                      onChange={(e) => setAgeWeeksVal(e.target.value)}
+                      placeholder="28"
+                      className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                      {t('daysUnit')} (0–6)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="6"
+                      step="1"
+                      inputMode="numeric"
+                      value={ageDaysVal}
+                      onChange={(e) => setAgeDaysVal(e.target.value)}
+                      placeholder="0–6"
+                      className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums outline-none focus:border-emerald-600"
+                    />
+                  </div>
                   <button
                     type="button"
-                    disabled={ageSaving || !ageVal}
+                    disabled={ageSaving || (ageWeeksVal === '' && ageDaysVal === '')}
                     onClick={() => handleSaveAge(shed.id)}
-                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+                    className="h-[32px] rounded-lg bg-emerald-700 px-3 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
                   >
                     {t('saveAge')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setAgeShedId(null)}
-                    className="text-xs text-slate-500 hover:text-slate-800"
+                    className="pb-1.5 text-xs text-slate-500 hover:text-slate-800"
                   >
                     {t('cancel')}
                   </button>
@@ -420,9 +435,10 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                   <button
                     type="button"
                     onClick={() => {
+                      const sp = splitDaysToWeeksDays(shed.age_days);
                       setAgeShedId(ageShedId === shed.id ? null : shed.id);
-                      setAgeVal(String(Math.round(shed.age_weeks)));
-                      setAgeUnit('weeks');
+                      setAgeWeeksVal(String(sp.weeks));
+                      setAgeDaysVal(String(sp.days));
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
                   >

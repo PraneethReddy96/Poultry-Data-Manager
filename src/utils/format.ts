@@ -108,6 +108,21 @@ export function formatTraysAndEggs(eggs: number, trayWord = 'trays', eggWord = '
   return `${fmtNum(trays)} ${trayWord} + ${loose} ${eggWord}`;
 }
 
+export function splitDaysToWeeksDays(totalDays: number): { weeks: number; days: number; totalDays: number } {
+  const d = Math.max(0, Math.round(totalDays || 0));
+  return {
+    weeks: Math.floor(d / 7),
+    days: d % 7,
+    totalDays: d,
+  };
+}
+
+export function formatBirdAge(totalDays: number, weekLabel = 'wk', dayLabel = 'days'): string {
+  const { weeks, days } = splitDaysToWeeksDays(totalDays);
+  if (days === 0) return `${weeks} ${weekLabel}`;
+  return `${weeks} ${weekLabel} ${days} ${dayLabel}`;
+}
+
 export const FEED_TYPES = ['Layer', 'Grower'];
 export const VACCINE_METHODS = ['Drinking Water', 'Eye Drop', 'Injection (IM)', 'Injection (SC)', 'Spray', 'Wing Web'];
 export const BIRD_TYPES = ['Layer', 'Broiler', 'Pullet', 'Breeder'];

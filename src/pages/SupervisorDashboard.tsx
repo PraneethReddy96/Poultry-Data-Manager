@@ -7,7 +7,7 @@ import { SupervisorEntryForm } from '../components/SupervisorEntryForm';
 import { FeedLoadForm } from '../components/FeedLoadForm';
 import { LogStatusBadge } from '../components/StatusBadge';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { fmtNum, fmtTons, formatShortDate, splitEggsToTrays } from '../utils/format';
+import { fmtNum, fmtTons, formatBirdAge, formatShortDate, splitEggsToTrays } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SupervisorDashboardProps {
@@ -146,7 +146,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                 <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-600">
                   <CalendarClock className="h-3.5 w-3.5 text-emerald-700" />
                   <span className="tabular-nums">
-                    {shed.age_weeks} {t('weeksShort')} ({shed.age_days} {t('daysShort')})
+                    {formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))} ({shed.age_days} {t('daysShort')})
                   </span>
                   {shed.is_culled && (
                     <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
@@ -267,7 +267,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 tabular-nums">
-                          {shed ? `${shed.age_weeks} ${t('weeksShort')}` : '—'}
+                          {shed ? formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort')) : '—'}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
                           {fmtNum(sp.trays)}

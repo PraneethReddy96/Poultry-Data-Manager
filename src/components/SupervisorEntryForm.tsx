@@ -14,8 +14,10 @@ import {
   KG_PER_TON,
   fmtNum,
   fmtTons,
+  formatBirdAge,
   formatShortDate,
   formatTraysAndEggs,
+  splitDaysToWeeksDays,
   splitEggsToTrays,
   todayLocal,
 } from '../utils/format';
@@ -99,10 +101,10 @@ export function SupervisorEntryForm({
   const [pendingMortalityPhotos, setPendingMortalityPhotos] = useState<PendingPhoto[]>([]);
   const [existingMortalityPhotos, setExistingMortalityPhotos] = useState<PhotoMeta[]>([]);
 
-  // Bird age editor (both supervisor and owner can set/edit)
+  // Bird age editor (Weeks + Days 0–6; both supervisor and owner can set/edit)
   const [showAgeEditor, setShowAgeEditor] = useState(false);
-  const [ageInput, setAgeInput] = useState('');
-  const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('weeks');
+  const [ageWeeksInput, setAgeWeeksInput] = useState('');
+  const [ageDaysInput, setAgeDaysInput] = useState('0');
   const [ageSaving, setAgeSaving] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -221,15 +223,18 @@ export function SupervisorEntryForm({
 
   const handleSaveAge = async () => {
     if (!selectedShed) return;
-    const raw = Number(ageInput);
-    if (Number.isNaN(raw) || raw < 0) return;
-    const ageDays = Math.round(ageUnit === 'weeks' ? raw * 7 : raw);
+    if (ageWeeksInput === '' && ageDaysInput === '') return;
+    const wk = Math.max(0, Math.round(Number(ageWeeksInput || 0)));
+    const dy = Math.max(0, Math.round(Number(ageDaysInput || 0)));
+    if (Number.isNaN(wk) || Number.isNaN(dy)) return;
+    const ageDays = wk * 7 + dy;
     setAgeSaving(true);
     setError('');
     try {
       await api.setShedAge(selectedShed.id, ageDays, true);
       setShowAgeEditor(false);
-      setAgeInput('');
+      setAgeWeeksInput('');
+      setAgeDaysInput('0');
       onShedUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -409,7 +414,7 @@ export function SupervisorEntryForm({
           </div>
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 text-base font-semibold tabular-nums text-slate-900">
-              {selectedShed ? `${selectedShed.age_weeks} ${t('weeksShort')}` : '—'}{' '}
+              {selectedShed ? formatBirdAge(selectedShed.age_days, t('weeksShort'), t('daysShort')) : '—'}{' '}
               {selectedShed && (
                 <span className="text-xs font-normal text-slate-500">
                   ({selectedShed.age_days} {t('daysShort')})
@@ -422,8 +427,9 @@ export function SupervisorEntryForm({
                   type="button"
                   onClick={() => {
                     if (!showAgeEditor) {
-                      setAgeUnit('weeks');
-                      setAgeInput(selectedShed.age_weeks ? String(selectedShed.age_weeks) : '');
+                      const sp = splitDaysToWeeksDays(selectedShed.age_days);
+                      setAgeWeeksInput(String(sp.weeks));
+                      setAgeDaysInput(String(sp.days));
                     }
                     setShowAgeEditor((v) => !v);
                   }}
@@ -461,32 +467,52 @@ export function SupervisorEntryForm({
             {t('setAgeTitle', { code: selectedShed.code })}
           </div>
           <p className="mb-3 text-xs text-slate-600">{t('setAgeHint')}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="number"
-              min="0"
-              step={ageUnit === 'weeks' ? '0.1' : '1'}
-              value={ageInput}
-              onChange={(e) => setAgeInput(e.target.value)}
-              placeholder={ageUnit === 'weeks' ? 'e.g. 28' : 'e.g. 196'}
-              className="w-32 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-emerald-600"
-            />
-            <select
-              value={ageUnit}
-              onChange={(e) => setAgeUnit(e.target.value as 'days' | 'weeks')}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-emerald-600"
-            >
-              <option value="weeks">{t('weeksUnit')}</option>
-              <option value="days">{t('daysUnit')}</option>
-            </select>
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                {t('weeksUnit')}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                value={ageWeeksInput}
+                onChange={(e) => setAgeWeeksInput(e.target.value)}
+                placeholder="e.g. 28"
+                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tabular-nums outline-none focus:border-emerald-600"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                {t('daysUnit')} (0–6)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="6"
+                step="1"
+                inputMode="numeric"
+                value={ageDaysInput}
+                onChange={(e) => setAgeDaysInput(e.target.value)}
+                placeholder="0–6"
+                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tabular-nums outline-none focus:border-emerald-600"
+              />
+            </div>
             <button
               type="button"
-              disabled={ageSaving || !ageInput}
+              disabled={ageSaving || (ageWeeksInput === '' && ageDaysInput === '')}
               onClick={handleSaveAge}
-              className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="h-[36px] rounded-lg bg-emerald-700 px-3.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
             >
               {t('saveAge')}
             </button>
+            {(ageWeeksInput !== '' || ageDaysInput !== '') && (
+              <span className="pb-2 text-xs font-medium text-emerald-800 tabular-nums">
+                = {Math.max(0, Math.round(Number(ageWeeksInput || 0))) * 7 + Math.max(0, Math.round(Number(ageDaysInput || 0)))}{' '}
+                {t('daysShort')}
+              </span>
+            )}
           </div>
         </div>
       )}
