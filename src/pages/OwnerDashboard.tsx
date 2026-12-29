@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Users,
   Download,
+  FileDown,
   AlertCircle,
   Egg,
   Package,
@@ -40,7 +41,8 @@ import { FeedStockTab } from '../components/owner/FeedStockTab';
 import { SalesRegisterTab } from '../components/owner/SalesRegisterTab';
 import { MedicineRegisterTab } from '../components/owner/MedicineRegisterTab';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { daysAgoLocal, fmtNum, formatShortDate, formatTraysAndEggs, todayLocal } from '../utils/format';
+import { daysAgoLocal, fmtNum, fmtTons, formatShortDate, splitEggsToTrays, todayLocal } from '../utils/format';
+import { exportPdfReport } from '../utils/exportPdfReport';
 import { useI18n } from '../i18n/I18nContext';
 
 interface OwnerDashboardProps {
@@ -124,6 +126,21 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const activeSheds = sheds.filter((s) => s.status !== 'archived');
   const activeFarms = farms.filter((f) => f.active);
   const overdueVaccines = vaccines.filter((v) => v.computed_status === 'overdue').length;
+
+  const handleExportPdf = () => {
+    const selectedFarm = activeFarms.find((f) => String(f.id) === farmFilter);
+    const selectedShed = activeSheds.find((s) => String(s.id) === shedFilter);
+    exportPdfReport({
+      farmLabel: selectedFarm ? `${selectedFarm.name} (${selectedFarm.code})` : t('allFarmsLabel'),
+      shedLabel: selectedShed ? `${selectedShed.name} (${selectedShed.code})` : t('allSheds'),
+      from,
+      to,
+      analytics,
+      dailyRates,
+      logs,
+      feedTxns: feedStock?.transactions || [],
+    });
+  };
 
   const navItems: NavItem[] = [
     { id: 'analytics', label: t('ownerNavAnalytics'), icon: <BarChart3 className="h-4 w-4" /> },
@@ -230,6 +247,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           onShedFilterChange={setShedFilter}
           onGoToVaccines={() => setActiveTab('vaccines')}
           onGoToLogs={() => setActiveTab('logs')}
+          onExportPdf={handleExportPdf}
         />
       ) : activeTab === 'farms' ? (
         <FarmsTab
@@ -259,6 +277,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           onShedFilterChange={setShedFilter}
           onRefresh={loadAll}
           onError={setError}
+          onExportPdf={handleExportPdf}
         />
       ) : activeTab === 'egg-stock' ? (
         <EggStockTab data={eggStock} />
@@ -343,17 +362,26 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
               />
             </div>
 
-            <a
-              href={api.getExportCsvUrl({
-                farmId: farmFilter,
-                shedId: shedFilter,
-                from,
-                to,
-              })}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="h-4 w-4" /> {t('exportCsv')}
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={api.getExportCsvUrl({
+                  farmId: farmFilter,
+                  shedId: shedFilter,
+                  from,
+                  to,
+                })}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="h-4 w-4" /> {t('exportCsv')}
+              </a>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+              >
+                <FileDown className="h-4 w-4" /> {t('exportPdfReport')}
+              </button>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white">
@@ -365,9 +393,10 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                     <th className="px-4 py-3">{t('shed')}</th>
                     <th className="px-4 py-3">{t('worker')}</th>
                     <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
-                    <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
-                    <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
-                    <th className="px-4 py-3 text-right">{t('mortalityShort')}</th>
+                    <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                    <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                    <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
+                    <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                     <th className="px-4 py-3">{t('vaccine')}</th>
                     <th className="px-4 py-3">{t('photosLabel')}</th>
                   </tr>
@@ -375,51 +404,57 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                 <tbody className="divide-y divide-slate-100">
                   {logs.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                         {t('noLogsFound')}
                       </td>
                     </tr>
                   ) : (
-                    logs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50/70">
-                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
-                          {formatShortDate(log.log_date)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                          {log.submitted_by_name || t('none')}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                          {fmtNum(log.feed_kg, 1)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
-                          {formatTraysAndEggs(log.eggs_good, t('traysShort'), t('eggsWord'))}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
-                          {fmtNum(log.eggs_broken)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                          {fmtNum(log.mortality)}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {log.vaccine_done ? log.vaccine_name : t('none')}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <PhotoBadgeButton
-                            photos={log.photos}
-                            title={`${log.shed_code} (${formatShortDate(log.log_date)})`}
-                            onDelete={async (photoId) => {
-                              try {
-                                await api.deletePhoto(photoId);
-                                loadAll();
-                              } catch (err) {
-                                setError(err instanceof Error ? err.message : t('photoUploadFailed'));
-                              }
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    ))
+                    logs.map((log) => {
+                      const sp = splitEggsToTrays(log.eggs_good);
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50/70">
+                          <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                            {formatShortDate(log.log_date)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                            {log.submitted_by_name || t('none')}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                            {fmtTons(log.feed_kg)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                            {fmtNum(sp.trays)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                            {sp.loose}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                            {fmtNum(log.eggs_broken)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                            {fmtNum(log.eggs_good)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {log.vaccine_done ? log.vaccine_name : t('none')}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <PhotoBadgeButton
+                              photos={log.photos}
+                              title={`${log.shed_code} (${formatShortDate(log.log_date)})`}
+                              onDelete={async (photoId) => {
+                                try {
+                                  await api.deletePhoto(photoId);
+                                  loadAll();
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+                                }
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

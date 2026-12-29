@@ -2,14 +2,14 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
 import type { FeedCategory, PendingPhoto } from '../types';
-import { fmtNum, todayLocal } from '../utils/format';
+import { KG_PER_TON, fmtNum, fmtTons, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 import { PhotoUploadField } from './PhotoUploadField';
 
 const BAG_50_KG = 50;
 const BAG_25_KG = 25;
 
-type FeedLoadUnit = 'kg' | 'bags25' | 'bags50';
+type FeedLoadUnit = 'tons' | 'kg' | 'bags25' | 'bags50';
 
 interface FeedLoadFormProps {
   feedCatalog: FeedCategory[];
@@ -18,12 +18,14 @@ interface FeedLoadFormProps {
   onCancel?: () => void;
 }
 
+function getInventoryCatalog(catalog: FeedCategory[]): FeedCategory[] {
+  const filtered = catalog.filter((c) => c.name.toLowerCase() !== 'feed type');
+  return filtered.length > 0 ? filtered : catalog;
+}
+
 function getFirstFeedItemId(catalog: FeedCategory[]): string {
-  for (const cat of catalog) {
-    const mash = cat.items.find((it) => it.name === 'Layer Mash');
-    if (mash) return String(mash.id);
-  }
-  for (const cat of catalog) {
+  const inv = getInventoryCatalog(catalog);
+  for (const cat of inv) {
     if (cat.items.length > 0) return String(cat.items[0].id);
   }
   return '';
@@ -36,14 +38,15 @@ export function FeedLoadForm({
   onCancel,
 }: FeedLoadFormProps) {
   const { t, tFeedType } = useI18n();
+  const inventoryCatalog = getInventoryCatalog(feedCatalog);
   const [txnDate, setTxnDate] = useState(todayLocal());
   const [txnType, setTxnType] = useState<'in' | 'adjustment'>('in');
   const [selectedFeedItemId, setSelectedFeedItemId] = useState<string>(() =>
     getFirstFeedItemId(feedCatalog)
   );
   const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState<FeedLoadUnit>('kg');
-  const [costPerKg, setCostPerKg] = useState('');
+  const [unit, setUnit] = useState<FeedLoadUnit>('tons');
+  const [costPerTon, setCostPerTon] = useState('');
   const [supplier, setSupplier] = useState('');
   const [notes, setNotes] = useState('');
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
@@ -60,7 +63,9 @@ export function FeedLoadForm({
 
   const rawQty = Number(quantity || 0);
   const quantityKg =
-    unit === 'bags50'
+    unit === 'tons'
+      ? Number((rawQty * KG_PER_TON).toFixed(2))
+      : unit === 'bags50'
       ? Number((rawQty * BAG_50_KG).toFixed(2))
       : unit === 'bags25'
       ? Number((rawQty * BAG_25_KG).toFixed(2))
@@ -81,7 +86,7 @@ export function FeedLoadForm({
         txn_type: isManager ? txnType : 'in',
         feed_item_id: Number(selectedFeedItemId),
         quantity_kg: quantityKg,
-        cost_per_kg: isManager ? Number(costPerKg || 0) : 0,
+        cost_per_kg: isManager ? Number((Number(costPerTon || 0) / KG_PER_TON).toFixed(6)) : 0,
         supplier,
         notes,
       });
@@ -99,7 +104,7 @@ export function FeedLoadForm({
         }
       }
       setQuantity('');
-      setCostPerKg('');
+      setCostPerTon('');
       setSupplier('');
       setNotes('');
       setPendingPhotos([]);
@@ -178,7 +183,7 @@ export function FeedLoadForm({
             onChange={(e) => setSelectedFeedItemId(e.target.value)}
             className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
           >
-            {feedCatalog.map((cat) => (
+            {inventoryCatalog.map((cat) => (
               <optgroup key={cat.id} label={cat.name}>
                 {cat.items.map((it) => (
                   <option key={it.id} value={String(it.id)}>
@@ -198,26 +203,31 @@ export function FeedLoadForm({
             <input
               type="number"
               required
-              step="0.1"
+              step="0.001"
               inputMode="decimal"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder={unit === 'kg' ? 'e.g. 5000' : t('bagsPlaceholder')}
+              placeholder={
+                unit === 'tons' ? 'e.g. 5.0' : unit === 'kg' ? 'e.g. 5000' : t('bagsPlaceholder')
+              }
               className="h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value as FeedLoadUnit)}
-              className="h-[40px] w-32 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-36 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
+              <option value="tons">{t('unitTons')}</option>
               <option value="kg">{t('unitKg')}</option>
               <option value="bags25">{t('unitBags25')}</option>
               <option value="bags50">{t('unitBags')}</option>
             </select>
           </div>
-          {unit !== 'kg' && rawQty > 0 && (
+          {rawQty > 0 && (
             <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
-              = {fmtNum(quantityKg, 1)} {t('kg')}
+              {unit === 'tons'
+                ? `= ${fmtNum(quantityKg, 1)} ${t('kg')}`
+                : `= ${fmtTons(quantityKg)} ${t('tons')} (${fmtNum(quantityKg, 1)} ${t('kg')})`}
             </div>
           )}
         </div>
@@ -228,11 +238,11 @@ export function FeedLoadForm({
             <input
               type="number"
               min="0"
-              step="0.1"
+              step="1"
               inputMode="decimal"
-              value={costPerKg}
-              onChange={(e) => setCostPerKg(e.target.value)}
-              placeholder="32.0"
+              value={costPerTon}
+              onChange={(e) => setCostPerTon(e.target.value)}
+              placeholder="e.g. 32000"
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>

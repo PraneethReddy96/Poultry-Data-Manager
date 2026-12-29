@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Trash2, X, FolderCog, Camera } from 'lucide-react';
 import { api } from '../../api';
 import type { FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
-import { fmtNum, fmtRupees, formatShortDate } from '../../utils/format';
+import { fmtRupees, fmtTons, formatShortDate } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoUploadField } from '../PhotoUploadField';
 import { PhotoBadgeButton } from '../PhotoViewer';
@@ -124,23 +124,23 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
             <div className="text-xs font-medium text-emerald-800">{t('feedStockBalance')}</div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
-              {fmtNum(s?.balance_kg ?? 0, 1)} <span className="text-sm font-normal">{t('kg')}</span>
+              {fmtTons(s?.balance_kg ?? 0)} <span className="text-sm font-normal">{t('tons')}</span>
             </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-xs font-medium text-slate-500">{t('totalPurchased')}</div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtNum(s?.total_purchased_kg ?? 0, 1)}{' '}
-              <span className="text-sm font-normal text-slate-500">{t('kg')}</span>
+              {fmtTons(s?.total_purchased_kg ?? 0)}{' '}
+              <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
             </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-xs font-medium text-slate-500">{t('totalUsed')}</div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtNum(s?.total_used_kg ?? 0, 1)}{' '}
-              <span className="text-sm font-normal text-slate-500">{t('kg')}</span>
+              {fmtTons(s?.total_used_kg ?? 0)}{' '}
+              <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
             </div>
           </div>
 
@@ -329,14 +329,14 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{fmtNum(row.purchased_kg, 1)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-slate-600">{fmtNum(row.used_kg, 1)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{fmtTons(row.purchased_kg)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-slate-600">{fmtTons(row.used_kg)}</td>
                   <td
                     className={`px-4 py-3 text-right font-semibold tabular-nums ${
                       row.balance_kg >= 0 ? 'text-emerald-700' : 'text-rose-700'
                     }`}
                   >
-                    {fmtNum(row.balance_kg, 1)}
+                    {fmtTons(row.balance_kg)}
                   </td>
                 </tr>
               ))}
@@ -381,10 +381,10 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
                     </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-emerald-700">
-                    {tx.quantity_kg > 0 ? `+${fmtNum(tx.quantity_kg, 1)}` : fmtNum(tx.quantity_kg, 1)}
+                    {tx.quantity_kg > 0 ? `+${fmtTons(tx.quantity_kg)}` : fmtTons(tx.quantity_kg)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {tx.cost_per_kg > 0 ? fmtRupees(tx.cost_per_kg, 2) : t('none')}
+                    {tx.cost_per_kg > 0 ? fmtRupees(tx.cost_per_kg * 1000, 0) : t('none')}
                   </td>
                   <td className="px-4 py-3 text-slate-600">{tx.supplier || t('none')}</td>
                   <td className="whitespace-nowrap px-4 py-3">

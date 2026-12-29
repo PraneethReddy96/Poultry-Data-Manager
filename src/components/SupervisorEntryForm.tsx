@@ -11,7 +11,9 @@ import type { DailyLog, FeedCategory, PendingPhoto, PhotoMeta, Shed } from '../t
 import { PhotoUploadField } from './PhotoUploadField';
 import {
   EGGS_PER_TRAY,
+  KG_PER_TON,
   fmtNum,
+  fmtTons,
   formatShortDate,
   formatTraysAndEggs,
   splitEggsToTrays,
@@ -22,7 +24,7 @@ import { useI18n } from '../i18n/I18nContext';
 const BAG_50_KG = 50;
 const BAG_25_KG = 25;
 
-type FeedUnit = 'kg' | 'g' | 'bags25' | 'bags50';
+type FeedUnit = 'tons' | 'kg' | 'g' | 'bags25' | 'bags50';
 
 interface FeedRow {
   feed_item_id: string;
@@ -32,6 +34,7 @@ interface FeedRow {
 
 function rowToKg(row: FeedRow): number {
   const q = Math.max(0, Number(row.quantity || 0));
+  if (row.unit === 'tons') return q * KG_PER_TON;
   if (row.unit === 'bags50') return q * BAG_50_KG;
   if (row.unit === 'bags25') return q * BAG_25_KG;
   if (row.unit === 'g') return q / 1000;
@@ -90,7 +93,7 @@ export function SupervisorEntryForm({
     editingLog?.feed_stage === 'grower' ? 'grower' : 'layer'
   );
   const [ingredientRows, setIngredientRows] = useState<FeedRow[]>([
-    { feed_item_id: '', quantity: '', unit: 'kg' },
+    { feed_item_id: '', quantity: '', unit: 'tons' },
   ]);
   const [additiveRows, setAdditiveRows] = useState<FeedRow[]>([]);
 
@@ -144,15 +147,15 @@ export function SupervisorEntryForm({
         } else {
           nextIng.push({
             feed_item_id: String(f.feed_item_id),
-            quantity: String(f.quantity_kg),
-            unit: 'kg',
+            quantity: String(Number((f.quantity_kg / KG_PER_TON).toFixed(4))),
+            unit: 'tons',
           });
         }
       }
       if (nextIng.length === 0 && allIngredientFallback.length > 0 && ingIds.size >= 0) {
-        nextIng.push({ feed_item_id: String(allIngredientFallback[0].id), quantity: '', unit: 'kg' });
+        nextIng.push({ feed_item_id: String(allIngredientFallback[0].id), quantity: '', unit: 'tons' });
       }
-      setIngredientRows(nextIng.length > 0 ? nextIng : [{ feed_item_id: '', quantity: '', unit: 'kg' }]);
+      setIngredientRows(nextIng.length > 0 ? nextIng : [{ feed_item_id: '', quantity: '', unit: 'tons' }]);
       setAdditiveRows(nextAdd);
 
       setMortality(String(editingLog.mortality));
@@ -325,7 +328,7 @@ export function SupervisorEntryForm({
         setLooseEggsStr('0');
         setDamageEggs('0');
         setIngredientRows([
-          { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'kg' },
+          { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'tons' },
         ]);
         setAdditiveRows([]);
         setMortality('0');
@@ -647,7 +650,7 @@ export function SupervisorEntryForm({
           <div className="text-xs font-medium text-slate-600">
             {t('totalFeedLabel')}{' '}
             <strong className="tabular-nums text-emerald-700">
-              {fmtNum(totalFeedKg, totalFeedKg % 1 === 0 ? 0 : 2)} {t('kg')}
+              {fmtTons(totalFeedKg)} {t('tons')}
             </strong>
           </div>
         </div>
@@ -686,7 +689,7 @@ export function SupervisorEntryForm({
                 <input
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="0.001"
                   inputMode="decimal"
                   value={row.quantity}
                   onChange={(e) =>
@@ -694,7 +697,13 @@ export function SupervisorEntryForm({
                       prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
                     )
                   }
-                  placeholder={row.unit === 'bags25' || row.unit === 'bags50' ? t('bagsPlaceholder') : t('feedPlaceholder')}
+                  placeholder={
+                    row.unit === 'tons'
+                      ? 'e.g. 0.5'
+                      : row.unit === 'bags25' || row.unit === 'bags50'
+                      ? t('bagsPlaceholder')
+                      : t('feedPlaceholder')
+                  }
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
                 />
 
@@ -709,6 +718,7 @@ export function SupervisorEntryForm({
                   }
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
                 >
+                  <option value="tons">{t('unitTons')}</option>
                   <option value="kg">{t('unitKg')}</option>
                   <option value="bags25">{t('unitBags25')}</option>
                   <option value="bags50">{t('unitBags')}</option>
@@ -735,7 +745,7 @@ export function SupervisorEntryForm({
             onClick={() =>
               setIngredientRows((prev) => [
                 ...prev,
-                { feed_item_id: pickNextUnused(allIngredientFallback, prev), quantity: '', unit: 'kg' },
+                { feed_item_id: pickNextUnused(allIngredientFallback, prev), quantity: '', unit: 'tons' },
               ])
             }
             className="mt-2.5 inline-flex items-center gap-1 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
@@ -801,6 +811,7 @@ export function SupervisorEntryForm({
                     >
                       <option value="g">{t('unitGrams')}</option>
                       <option value="kg">{t('unitKg')}</option>
+                      <option value="tons">{t('unitTons')}</option>
                       <option value="bags25">{t('unitBags25')}</option>
                       <option value="bags50">{t('unitBags')}</option>
                     </select>

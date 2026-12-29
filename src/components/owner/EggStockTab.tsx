@@ -1,5 +1,5 @@
 import type { EggStockResponse } from '../../types';
-import { fmtNum, formatShortDate, formatTraysAndEggs } from '../../utils/format';
+import { fmtNum, formatShortDate, formatTraysAndEggs, splitEggsToTrays } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface EggStockTabProps {
@@ -64,36 +64,47 @@ export function EggStockTab({ data }: EggStockTabProps) {
             <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">{t('date')}</th>
-                <th className="px-4 py-3 text-right">{t('goodEggsShort')}</th>
-                <th className="px-4 py-3 text-right">{t('brokenEggsShort')}</th>
+                <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
+                <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                 <th className="px-4 py-3 text-right">{t('totalSoldEggs')}</th>
                 <th className="px-4 py-3 text-right">{t('netChange')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {movements.map((m) => (
-                <tr key={m.date} className="hover:bg-slate-50/70">
-                  <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
-                    {formatShortDate(m.date)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-emerald-700">
-                    +{fmtNum(m.good_eggs)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-amber-700">
-                    {fmtNum(m.broken_eggs)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
-                    {m.sold_eggs > 0 ? `-${fmtNum(m.sold_eggs)}` : '0'}
-                  </td>
-                  <td
-                    className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${
-                      m.net_change >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                    }`}
-                  >
-                    {m.net_change >= 0 ? `+${fmtNum(m.net_change)}` : fmtNum(m.net_change)}
-                  </td>
-                </tr>
-              ))}
+              {movements.map((m) => {
+                const sp = splitEggsToTrays(m.good_eggs);
+                return (
+                  <tr key={m.date} className="hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                      {formatShortDate(m.date)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                      {fmtNum(sp.trays)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                      {sp.loose}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                      {fmtNum(m.broken_eggs)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-emerald-700">
+                      +{fmtNum(m.good_eggs)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                      {m.sold_eggs > 0 ? `-${fmtNum(m.sold_eggs)}` : '0'}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${
+                        m.net_change >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {m.net_change >= 0 ? `+${fmtNum(m.net_change)}` : fmtNum(m.net_change)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

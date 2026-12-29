@@ -183,6 +183,7 @@ export function initDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       category_id INTEGER NOT NULL,
       name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (category_id) REFERENCES feed_categories(id) ON DELETE RESTRICT
@@ -393,6 +394,24 @@ function migrateSchema(db) {
   db.prepare("UPDATE users SET farm_id = ? WHERE role = 'supervisor' AND farm_id IS NULL").run(defaultFarm.id);
   db.prepare('UPDATE feed_stock_txns SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
   db.prepare('UPDATE egg_sales SET farm_id = ? WHERE farm_id IS NULL').run(defaultFarm.id);
+
+  // Add sort_order column to feed_items so client's exact list order is preserved
+  const feedItemCols = new Set(db.prepare('PRAGMA table_info(feed_items)').all().map((c) => c.name));
+  if (!feedItemCols.has('sort_order')) {
+    db.exec('ALTER TABLE feed_items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  // Rename legacy default seeded sheds to Shed 1..4 without touching custom shed names
+  const shedRenames = [
+    ['Shed A — North', 'Shed 1'],
+    ['Shed B — East', 'Shed 2'],
+    ['Shed C — South', 'Shed 3'],
+    ['Shed D — West', 'Shed 4'],
+  ];
+  const renameStmt = db.prepare('UPDATE sheds SET name = ? WHERE name = ?');
+  for (const [oldName, newName] of shedRenames) {
+    renameStmt.run(newName, oldName);
+  }
 }
 
 function ensureHierarchySeeded(db) {
@@ -504,7 +523,7 @@ function seedIfEmpty(db) {
   const sheds = [
     {
       code: 'SH-01',
-      name: 'Shed A — North',
+      name: 'Shed 1',
       capacity: 5000,
       initial_birds: 4800,
       bird_type: 'Layer',
@@ -517,7 +536,7 @@ function seedIfEmpty(db) {
     },
     {
       code: 'SH-02',
-      name: 'Shed B — East',
+      name: 'Shed 2',
       capacity: 4500,
       initial_birds: 4200,
       bird_type: 'Layer',
@@ -530,7 +549,7 @@ function seedIfEmpty(db) {
     },
     {
       code: 'SH-03',
-      name: 'Shed C — South',
+      name: 'Shed 3',
       capacity: 6000,
       initial_birds: 5500,
       bird_type: 'Layer',
@@ -543,7 +562,7 @@ function seedIfEmpty(db) {
     },
     {
       code: 'SH-04',
-      name: 'Shed D — West',
+      name: 'Shed 4',
       capacity: 3500,
       initial_birds: 3200,
       bird_type: 'Layer',
@@ -822,21 +841,19 @@ function seedFeedCatalog(db) {
   const count = db.prepare('SELECT COUNT(*) AS cnt FROM feed_categories').get().cnt;
   if (count > 0) return;
   const insertCat = db.prepare('INSERT INTO feed_categories (name, sort_order, active) VALUES (?, ?, 1)');
-  const insertItem = db.prepare('INSERT OR IGNORE INTO feed_items (category_id, name, active) VALUES (?, ?, 1)');
+  const insertItem = db.prepare('INSERT OR IGNORE INTO feed_items (category_id, name, sort_order, active) VALUES (?, ?, ?, 1)');
   DEFAULT_FEED_CATALOG.forEach((cat, idx) => {
     const catId = Number(insertCat.run(cat.name, idx + 1).lastInsertRowid);
-    for (const item of cat.items) insertItem.run(catId, item);
+    cat.items.forEach((item, itemIdx) => insertItem.run(catId, item, itemIdx + 1));
   });
 }
 
-// Safely migrates existing DBs to the client's exact 3-group feed catalog without breaking historical FKs
+// Safely migrates existing DBs to the client's exact 3-group feed catalog & exact item order without breaking historical FKs
 function syncClientFeedCatalog(db) {
-  const hasDorbCombined = db.prepare("SELECT id FROM feed_items WHERE name = 'DORB (Rice Bran)' AND active = 1").get();
-  const hasParmal = db.prepare("SELECT id FROM feed_items WHERE name = 'Parmal Broken Rice' AND active = 1").get();
-  const hasSoya = db.prepare("SELECT id FROM feed_items WHERE name = 'Soya DOC' AND active = 1").get();
-  const hasLayer = db.prepare("SELECT id FROM feed_items WHERE name = 'Layer' AND active = 1").get();
-  const hasLiv52 = db.prepare("SELECT id FROM feed_items WHERE name = 'Liv52' AND active = 1").get();
-  if (hasDorbCombined && hasParmal && hasSoya && hasLayer && hasLiv52) return;
+  const maizeOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'Maize' AND active = 1").get()?.sort_order;
+  const sdFireOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'SD Fire' AND active = 1").get()?.sort_order;
+  const dorbOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'DORB (Rice Bran)' AND active = 1").get()?.sort_order;
+  if (maizeOrder === 1 && sdFireOrder === 10 && dorbOrder === 6) return;
 
   db.exec('BEGIN');
   try {
@@ -855,14 +872,22 @@ function syncClientFeedCatalog(db) {
         row = { id: Number(info.lastInsertRowid) };
       }
 
-      for (const itemName of cat.items) {
+      cat.items.forEach((itemName, itemIdx) => {
         const existingItem = db.prepare('SELECT id FROM feed_items WHERE name = ?').get(itemName);
         if (existingItem) {
-          db.prepare('UPDATE feed_items SET category_id = ?, active = 1 WHERE id = ?').run(row.id, existingItem.id);
+          db.prepare('UPDATE feed_items SET category_id = ?, sort_order = ?, active = 1 WHERE id = ?').run(
+            row.id,
+            itemIdx + 1,
+            existingItem.id
+          );
         } else {
-          db.prepare('INSERT INTO feed_items (category_id, name, active) VALUES (?, ?, 1)').run(row.id, itemName);
+          db.prepare('INSERT INTO feed_items (category_id, name, sort_order, active) VALUES (?, ?, ?, 1)').run(
+            row.id,
+            itemName,
+            itemIdx + 1
+          );
         }
-      }
+      });
     });
 
     db.exec('COMMIT');

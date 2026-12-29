@@ -52,6 +52,21 @@ export function fmtRupees(n: number, decimals = 0): string {
   })}`;
 }
 
+export const KG_PER_TON = 1000;
+
+export function kgToTons(kg: number): number {
+  if (!Number.isFinite(kg)) return 0;
+  return kg / KG_PER_TON;
+}
+
+export function fmtTons(kg: number, maxDecimals = 3): string {
+  if (!Number.isFinite(kg)) return '0';
+  return (kg / KG_PER_TON).toLocaleString('en-IN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
 export const EGGS_PER_TRAY = 30;
 
 export function splitEggsToTrays(eggs: number): { trays: number; loose: number; total: number } {

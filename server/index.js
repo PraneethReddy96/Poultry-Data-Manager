@@ -1980,7 +1980,7 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
        FROM feed_items i
        JOIN feed_categories c ON c.id = i.category_id
        WHERE i.active = 1
-       ORDER BY c.sort_order ASC, i.name ASC`
+       ORDER BY c.sort_order ASC, i.sort_order ASC, i.id ASC`
     )
     .all();
   const ingredientRates = activeItems.map((it) => {
@@ -2123,8 +2123,8 @@ app.get('/api/feed-catalog', requireAuth, (req, res) => {
     ? db.prepare('SELECT * FROM feed_categories ORDER BY sort_order ASC, name ASC').all()
     : db.prepare('SELECT * FROM feed_categories WHERE active = 1 ORDER BY sort_order ASC, name ASC').all();
   const items = includeInactive
-    ? db.prepare('SELECT * FROM feed_items ORDER BY name ASC').all()
-    : db.prepare('SELECT * FROM feed_items WHERE active = 1 ORDER BY name ASC').all();
+    ? db.prepare('SELECT * FROM feed_items ORDER BY sort_order ASC, id ASC').all()
+    : db.prepare('SELECT * FROM feed_items WHERE active = 1 ORDER BY sort_order ASC, id ASC').all();
 
   const itemsByCat = new Map();
   for (const it of items) {
@@ -2278,7 +2278,7 @@ app.get('/api/feed-stock', requireAuth, requireRole('owner', 'supervisor'), (req
       `SELECT i.id, i.name, i.active, c.id AS category_id, c.name AS category_name, c.sort_order
        FROM feed_items i
        JOIN feed_categories c ON c.id = i.category_id
-       ORDER BY c.sort_order ASC, c.name ASC, i.name ASC`
+       ORDER BY c.sort_order ASC, c.name ASC, i.sort_order ASC, i.id ASC`
     )
     .all();
 

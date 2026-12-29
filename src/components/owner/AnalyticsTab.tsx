@@ -12,9 +12,9 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { AlertTriangle, Clock, Download } from 'lucide-react';
+import { AlertTriangle, Clock, Download, FileDown } from 'lucide-react';
 import type { AnalyticsResponse, Shed } from '../../types';
-import { daysAgoLocal, fmtNum, fmtRupees, formatShortDate, formatTraysAndEggs, todayLocal } from '../../utils/format';
+import { daysAgoLocal, fmtNum, fmtRupees, fmtTons, formatShortDate, formatTraysAndEggs, splitEggsToTrays, todayLocal } from '../../utils/format';
 import { api } from '../../api';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -29,6 +29,7 @@ interface AnalyticsTabProps {
   onShedFilterChange: (v: string) => void;
   onGoToVaccines: () => void;
   onGoToLogs: () => void;
+  onExportPdf?: () => void;
 }
 
 const PRESETS = [
@@ -49,11 +50,14 @@ export function AnalyticsTab({
   onShedFilterChange,
   onGoToVaccines,
   onGoToLogs,
+  onExportPdf,
 }: AnalyticsTabProps) {
   const { t } = useI18n();
   const kpis = analytics?.kpis;
+  const goodSplit = splitEggsToTrays(kpis?.goodEggs ?? 0);
   const trendData = (analytics?.dailyTrend || []).map((d) => ({
     ...d,
+    feed_tons: Number((d.feed_kg / 1000).toFixed(3)),
     label: formatShortDate(d.date),
   }));
   const compData = analytics?.shedComparison || [];
@@ -126,6 +130,15 @@ export function AnalyticsTab({
           >
             <Download className="h-3.5 w-3.5" /> {t('exportBackup')}
           </a>
+          {onExportPdf && (
+            <button
+              type="button"
+              onClick={onExportPdf}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+            >
+              <FileDown className="h-3.5 w-3.5" /> {t('exportPdfReport')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -174,12 +187,12 @@ export function AnalyticsTab({
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('totalEggs')}</div>
-          <div className="mt-1.5 text-lg font-semibold leading-snug tabular-nums text-slate-900">
-            {formatTraysAndEggs(kpis?.totalEggs ?? 0, t('traysShort'), t('eggsWord'))}
+          <div className="text-xs font-medium text-slate-500">{t('totalGoodEggsCol')}</div>
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
+            {fmtNum(kpis?.goodEggs ?? 0)}
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {fmtNum(kpis?.totalEggs ?? 0)} {t('eggsWord')} · {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
+          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            {fmtNum(goodSplit.trays)} {t('traysShort')} · {goodSplit.loose} {t('looseEggsCol')} · {fmtNum(kpis?.brokenEggs ?? 0)} {t('damagedEggsCol')}
           </div>
         </div>
 
@@ -194,8 +207,8 @@ export function AnalyticsTab({
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-medium text-slate-500">{t('feedUsed')}</div>
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.totalFeedKg ?? 0, 0)}{' '}
-            <span className="text-sm font-normal text-slate-500">{t('kg')}</span>
+            {fmtTons(kpis?.totalFeedKg ?? 0)}{' '}
+            <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {t('gPerBirdDay', { val: fmtNum(kpis?.feedPerBirdGrams ?? 0, 1) })}
@@ -247,7 +260,7 @@ export function AnalyticsTab({
             {fmtRupees(kpis?.totalFeedCost ?? 0)}
           </div>
           <div className="mt-0.5 text-xs text-slate-500">
-            {fmtNum(kpis?.totalFeedKg ?? 0, 1)} {t('kg')} · {t('feedStockBalance')}: {fmtNum(kpis?.currentFeedStockKg ?? 0, 1)} {t('kg')}
+            {fmtTons(kpis?.totalFeedKg ?? 0)} {t('tons')} · {t('feedStockBalance')}: {fmtTons(kpis?.currentFeedStockKg ?? 0)} {t('tons')}
           </div>
         </div>
 
@@ -344,7 +357,7 @@ export function AnalyticsTab({
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
                 <Tooltip contentStyle={{ borderRadius: 8, borderColor: '#e2e8f0', fontSize: 12 }} />
-                <Bar dataKey="feed_kg" name={t('feedKgCol')} fill="#0369a1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="feed_tons" name={t('feedKgCol')} fill="#0369a1" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -467,7 +480,10 @@ export function AnalyticsTab({
                   <th className="px-4 py-3">{t('farmLabel')}</th>
                   <th className="px-4 py-3 text-right">{t('shedsCountLabel')}</th>
                   <th className="px-4 py-3 text-right">{t('liveBirds')}</th>
-                  <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                  <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                   <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
                   <th className="px-4 py-3 text-right">{t('eggRevenueKpi')}</th>
                   <th className="px-4 py-3 text-right">{t('feedCostKpi')}</th>
@@ -475,42 +491,55 @@ export function AnalyticsTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(analytics?.farmComparison || []).map((f) => (
-                  <tr key={f.farm_id} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="font-semibold text-slate-900">{f.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {f.code}
-                        {f.location ? ` · ${f.location}` : ''}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
-                      {f.shed_count}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
-                      {fmtNum(f.live_birds)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
-                      {formatTraysAndEggs(Math.round(f.eggs_trays * 30), t('traysShort'), t('eggsWord'))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
-                      {fmtNum(f.feed_kg, 1)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">
-                      {fmtRupees(f.egg_revenue)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-amber-800">
-                      {fmtRupees(f.feed_cost)}
-                    </td>
-                    <td
-                      className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${
-                        f.net_profit >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {fmtRupees(f.net_profit)}
-                    </td>
-                  </tr>
-                ))}
+                {(analytics?.farmComparison || []).map((f) => {
+                  const goodEggs = Math.round(f.eggs_trays * 30);
+                  const sp = splitEggsToTrays(goodEggs);
+                  return (
+                    <tr key={f.farm_id} className="hover:bg-slate-50/70">
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="font-semibold text-slate-900">{f.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {f.code}
+                          {f.location ? ` · ${f.location}` : ''}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                        {f.shed_count}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                        {fmtNum(f.live_birds)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                        {fmtNum(sp.trays)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                        {sp.loose}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                        {fmtNum(f.damage_eggs)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                        {fmtNum(goodEggs)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                        {fmtTons(f.feed_kg)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">
+                        {fmtRupees(f.egg_revenue)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-amber-800">
+                        {fmtRupees(f.feed_cost)}
+                      </td>
+                      <td
+                        className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${
+                          f.net_profit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {fmtRupees(f.net_profit)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -529,9 +558,11 @@ export function AnalyticsTab({
                 <th className="px-4 py-3">{t('shed')}</th>
                 <th className="px-4 py-3 text-right">{t('liveBirds')}</th>
                 <th className="px-4 py-3 text-right">{t('daysLogged')}</th>
-                <th className="px-4 py-3 text-right">{t('totalEggs')}</th>
+                <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
+                <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                 <th className="px-4 py-3 text-right">{t('layRate')}</th>
-                <th className="px-4 py-3 text-right">{t('brokenPct')}</th>
                 <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
                 <th className="px-4 py-3 text-right">{t('gPerBirdCol')}</th>
                 <th className="px-4 py-3 text-right">{t('feedPer100Col')}</th>
@@ -539,45 +570,51 @@ export function AnalyticsTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {compData.map((row) => (
-                <tr key={row.shed_id} className="hover:bg-slate-50/70">
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <div className="font-semibold text-slate-900">{row.code}</div>
-                    <div className="text-xs text-slate-500">{row.name}</div>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                    {fmtNum(row.live_birds)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {row.days_logged}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                    <div className="font-medium text-slate-900">{fmtNum(row.eggs_total)}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {formatTraysAndEggs(row.eggs_total, t('traysShort'), t('eggsWord'))}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums font-semibold text-emerald-700">
-                    {fmtNum(row.lay_rate_pct, 1)}%
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {fmtNum(row.broken_pct, 2)}%
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                    {fmtNum(row.feed_kg, 1)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {fmtNum(row.feed_per_bird_g, 1)} g
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {fmtNum(row.feed_per_100_eggs_kg, 2)} {t('kg')}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                    {fmtNum(row.mortality)}{' '}
-                    <span className="text-xs text-slate-400">({fmtNum(row.mortality_pct, 2)}%)</span>
-                  </td>
-                </tr>
-              ))}
+              {compData.map((row) => {
+                const sp = splitEggsToTrays(row.eggs_good);
+                return (
+                  <tr key={row.shed_id} className="hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="font-semibold text-slate-900">{row.code}</div>
+                      <div className="text-xs text-slate-500">{row.name}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {fmtNum(row.live_birds)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                      {row.days_logged}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                      {fmtNum(sp.trays)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                      {sp.loose}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                      {fmtNum(row.eggs_broken)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                      {fmtNum(row.eggs_good)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums font-semibold text-emerald-700">
+                      {fmtNum(row.lay_rate_pct, 1)}%
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {fmtTons(row.feed_kg)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                      {fmtNum(row.feed_per_bird_g, 1)} g
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                      {fmtNum(row.feed_per_100_eggs_kg, 2)} {t('kg')}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {fmtNum(row.mortality)}{' '}
+                      <span className="text-xs text-slate-400">({fmtNum(row.mortality_pct, 2)}%)</span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

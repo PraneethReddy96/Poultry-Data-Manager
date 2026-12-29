@@ -7,7 +7,7 @@ import { SupervisorEntryForm } from '../components/SupervisorEntryForm';
 import { FeedLoadForm } from '../components/FeedLoadForm';
 import { LogStatusBadge } from '../components/StatusBadge';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { fmtNum, formatShortDate, formatTraysAndEggs } from '../utils/format';
+import { fmtNum, fmtTons, formatShortDate, splitEggsToTrays } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SupervisorDashboardProps {
@@ -212,7 +212,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                           {tFeedType(tx.item_name || tx.feed_type)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-emerald-700">
-                          +{fmtNum(tx.quantity_kg, 1)} {t('kg')}
+                          +{fmtTons(tx.quantity_kg)} {t('tons')}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600">{tx.supplier || t('none')}</td>
                         <td className="whitespace-nowrap px-4 py-3">
@@ -239,9 +239,11 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                   <th className="px-4 py-3">{t('date')}</th>
                   <th className="px-4 py-3">{t('shedNo')}</th>
                   <th className="px-4 py-3">{t('birdsAgeAuto')}</th>
-                  <th className="px-4 py-3 text-right">{t('eggsTraysCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                  <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
+                  <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                   <th className="px-4 py-3">{t('trayPhotosCol')}</th>
-                  <th className="px-4 py-3 text-right">{t('damageEggs')}</th>
                   <th className="px-4 py-3 text-right">{t('feedKgCol')}</th>
                   <th className="px-4 py-3">{t('feedIngredientsUsage')}</th>
                   <th className="px-4 py-3 text-right">{t('action')}</th>
@@ -250,14 +252,14 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
               <tbody className="divide-y divide-slate-100">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                       {t('noLogsYet')}
                     </td>
                   </tr>
                 ) : (
                   logs.map((log) => {
                     const shed = shedById.get(log.shed_id);
-                    const totalEggs = log.eggs_good + log.eggs_broken;
+                    const sp = splitEggsToTrays(log.eggs_good);
                     return (
                       <tr key={log.id} className="hover:bg-slate-50/70">
                         <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
@@ -267,8 +269,17 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 tabular-nums">
                           {shed ? `${shed.age_weeks} ${t('weeksShort')}` : '—'}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-medium tabular-nums text-slate-900">
-                          {formatTraysAndEggs(totalEggs, t('traysShort'), t('eggsWord'))}
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                          {fmtNum(sp.trays)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                          {sp.loose}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
+                          {fmtNum(log.eggs_broken)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                          {fmtNum(log.eggs_good)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
                           <PhotoBadgeButton
@@ -284,16 +295,13 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                             }}
                           />
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
-                          {fmtNum(log.eggs_broken)}
-                        </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                          {fmtNum(log.feed_kg, 1)}
+                          {fmtTons(log.feed_kg)}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600">
                           {(log.feeds || []).length > 0
                             ? (log.feeds || [])
-                                .map((f) => `${tFeedType(f.item_name)}: ${f.quantity_kg} kg`)
+                                .map((f) => `${tFeedType(f.item_name)}: ${fmtTons(f.quantity_kg)} ${t('tonsShort')}`)
                                 .join(', ')
                             : tFeedType(log.feed_type)}
                         </td>
