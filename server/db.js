@@ -802,7 +802,6 @@ function seedIfEmpty(db) {
 
 // ================= FEED CATALOG (categories + items) =================
 const DEFAULT_FEED_CATALOG = [
-  { name: 'Feed Type', items: ['Grower', 'Layer'] },
   {
     name: 'Feed Ingredients',
     items: [
@@ -848,8 +847,12 @@ function seedFeedCatalog(db) {
   });
 }
 
-// Safely migrates existing DBs to the client's exact 3-group feed catalog & exact item order without breaking historical FKs
+// Safely migrates existing DBs to the client's 2-group feed catalog & exact item order without breaking historical FKs
 function syncClientFeedCatalog(db) {
+  // Always ensure legacy 'Feed Type' (Grower / Layer) category is archived
+  db.exec("UPDATE feed_items SET active = 0 WHERE category_id IN (SELECT id FROM feed_categories WHERE name = 'Feed Type');");
+  db.exec("UPDATE feed_categories SET active = 0 WHERE name = 'Feed Type';");
+
   const maizeOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'Maize' AND active = 1").get()?.sort_order;
   const sdFireOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'SD Fire' AND active = 1").get()?.sort_order;
   const dorbOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'DORB (Rice Bran)' AND active = 1").get()?.sort_order;

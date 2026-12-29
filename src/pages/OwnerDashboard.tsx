@@ -247,6 +247,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           onShedFilterChange={setShedFilter}
           onGoToVaccines={() => setActiveTab('vaccines')}
           onGoToLogs={() => setActiveTab('logs')}
+          onGoToRates={() => setActiveTab('rates')}
           onExportPdf={handleExportPdf}
         />
       ) : activeTab === 'farms' ? (

@@ -640,9 +640,6 @@ app.post('/api/sheds/:id/set-age', requireAuth, requireRole('supervisor', 'owner
   if (!canAccessShed(req.user, shedId)) {
     return res.status(403).json({ error: 'You cannot modify sheds belonging to another farm.' });
   }
-  if (req.user.role === 'supervisor' && existing.age_set) {
-    return res.status(403).json({ error: 'Bird age is already set. Contact the owner to correct it.' });
-  }
 
   const ageDays = Math.max(0, Math.round(Number(req.body?.age_days ?? -1)));
   if (Number.isNaN(ageDays) || ageDays < 0) {

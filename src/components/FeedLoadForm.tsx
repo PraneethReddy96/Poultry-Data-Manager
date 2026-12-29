@@ -39,6 +39,10 @@ export function FeedLoadForm({
 }: FeedLoadFormProps) {
   const { t, tFeedType } = useI18n();
   const inventoryCatalog = getInventoryCatalog(feedCatalog);
+  const [activeGroupIdx, setActiveGroupIdx] = useState(0);
+  const currentGroup = inventoryCatalog[activeGroupIdx] || inventoryCatalog[0];
+  const groupItems = currentGroup?.items || [];
+
   const [txnDate, setTxnDate] = useState(todayLocal());
   const [txnType, setTxnType] = useState<'in' | 'adjustment'>('in');
   const [selectedFeedItemId, setSelectedFeedItemId] = useState<string>(() =>
@@ -149,6 +153,29 @@ export function FeedLoadForm({
         onError={setError}
       />
 
+      {/* Separate Group Toggle: Feed Ingredients vs Minerals & Additives */}
+      {inventoryCatalog.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {inventoryCatalog.map((cat, idx) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => {
+                setActiveGroupIdx(idx);
+                if (cat.items[0]) setSelectedFeedItemId(String(cat.items[0].id));
+              }}
+              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                activeGroupIdx === idx
+                  ? 'border-emerald-600 bg-emerald-700 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Step 2: Weight & Delivery Details */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {isManager && (
@@ -177,20 +204,18 @@ export function FeedLoadForm({
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-600">{t('feedItemLabel')}</label>
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">
+            {currentGroup?.name || t('feedItemLabel')}
+          </label>
           <select
             value={selectedFeedItemId}
             onChange={(e) => setSelectedFeedItemId(e.target.value)}
             className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
           >
-            {inventoryCatalog.map((cat) => (
-              <optgroup key={cat.id} label={cat.name}>
-                {cat.items.map((it) => (
-                  <option key={it.id} value={String(it.id)}>
-                    {tFeedType(it.name)}
-                  </option>
-                ))}
-              </optgroup>
+            {groupItems.map((it) => (
+              <option key={it.id} value={String(it.id)}>
+                {tFeedType(it.name)}
+              </option>
             ))}
           </select>
         </div>

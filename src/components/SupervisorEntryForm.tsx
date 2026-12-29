@@ -88,10 +88,7 @@ export function SupervisorEntryForm({
   const [looseEggsStr, setLooseEggsStr] = useState<string>(editingLog ? String(initSplit.loose) : '0');
   const [damageEggs, setDamageEggs] = useState<string>(editingLog ? String(editingLog.eggs_broken) : '0');
 
-  // Feed stage + split rows (Feed Ingredients + Minerals & Additives)
-  const [feedStage, setFeedStage] = useState<'layer' | 'grower'>(
-    editingLog?.feed_stage === 'grower' ? 'grower' : 'layer'
-  );
+  // Feed rows (Feed Ingredients + Minerals & Additives)
   const [ingredientRows, setIngredientRows] = useState<FeedRow[]>([
     { feed_item_id: '', quantity: '', unit: 'tons' },
   ]);
@@ -108,7 +105,7 @@ export function SupervisorEntryForm({
   const [pendingMortalityPhotos, setPendingMortalityPhotos] = useState<PendingPhoto[]>([]);
   const [existingMortalityPhotos, setExistingMortalityPhotos] = useState<PhotoMeta[]>([]);
 
-  // One-time bird age editor (only when shed.age_set is false)
+  // Bird age editor (both supervisor and owner can set/edit)
   const [showAgeEditor, setShowAgeEditor] = useState(false);
   const [ageInput, setAgeInput] = useState('');
   const [ageUnit, setAgeUnit] = useState<'days' | 'weeks'>('weeks');
@@ -132,7 +129,6 @@ export function SupervisorEntryForm({
       setTraysStr(String(sp.trays));
       setLooseEggsStr(String(sp.loose));
       setDamageEggs(String(editingLog.eggs_broken));
-      setFeedStage(editingLog.feed_stage === 'grower' ? 'grower' : 'layer');
 
       const feeds = editingLog.feeds || [];
       const nextIng: FeedRow[] = [];
@@ -283,7 +279,6 @@ export function SupervisorEntryForm({
       shed_id: shedId,
       log_date: logDate,
       opening_birds: selectedShed?.live_birds ?? undefined,
-      feed_stage: feedStage,
       feed_kg: totalFeedKg,
       feeds: validFeeds,
       eggs_good: goodEggsNum,
@@ -428,13 +423,19 @@ export function SupervisorEntryForm({
               )}
             </div>
             <div className="flex items-center gap-2">
-              {selectedShed && !selectedShed.age_set && (
+              {selectedShed && (
                 <button
                   type="button"
-                  onClick={() => setShowAgeEditor((v) => !v)}
+                  onClick={() => {
+                    if (!showAgeEditor) {
+                      setAgeUnit('weeks');
+                      setAgeInput(selectedShed.age_weeks ? String(selectedShed.age_weeks) : '');
+                    }
+                    setShowAgeEditor((v) => !v);
+                  }}
                   className="text-xs font-medium text-emerald-700 hover:underline"
                 >
-                  {t('setAge')}
+                  {selectedShed.age_set ? t('edit') : t('setAge')}
                 </button>
               )}
               {selectedShed && (
@@ -451,9 +452,6 @@ export function SupervisorEntryForm({
               )}
             </div>
           </div>
-          {selectedShed?.age_set && !selectedShed?.is_culled && (
-            <div className="mt-0.5 text-[10px] text-slate-400">{t('ageLockedOwnerOnly')}</div>
-          )}
           {selectedShed?.is_culled && selectedShed.culled_date && (
             <div className="mt-0.5 text-[11px] text-rose-700">
               {t('culledOnDate', { date: formatShortDate(selectedShed.culled_date) })}
@@ -462,8 +460,8 @@ export function SupervisorEntryForm({
         </div>
       </div>
 
-      {/* Inline One-Time Bird Age Setter */}
-      {showAgeEditor && selectedShed && !selectedShed.age_set && (
+      {/* Inline Bird Age Editor */}
+      {showAgeEditor && selectedShed && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
           <div className="mb-2 text-xs font-semibold text-emerald-900">
             {t('setAgeTitle', { code: selectedShed.code })}
@@ -625,28 +623,10 @@ export function SupervisorEntryForm({
         </div>
       </div>
 
-      {/* Feed Section: Grower / Layer + Feed Ingredients + Minerals & Additives */}
+      {/* Feed Section: Feed Ingredients + Minerals & Additives */}
       <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-slate-900">{t('feedStageLabel')}:</span>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-              {(['layer', 'grower'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setFeedStage(st)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    feedStage === st
-                      ? 'bg-emerald-700 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {st === 'layer' ? t('layerFeedLabel') : t('growerFeedLabel')}
-                </button>
-              ))}
-            </div>
-          </div>
+          <div className="text-sm font-semibold text-slate-900">{t('feedIngredientsUsage')}</div>
           <div className="text-xs font-medium text-slate-600">
             {t('totalFeedLabel')}{' '}
             <strong className="tabular-nums text-emerald-700">

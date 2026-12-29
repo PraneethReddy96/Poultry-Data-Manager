@@ -29,6 +29,7 @@ interface AnalyticsTabProps {
   onShedFilterChange: (v: string) => void;
   onGoToVaccines: () => void;
   onGoToLogs: () => void;
+  onGoToRates?: () => void;
   onExportPdf?: () => void;
 }
 
@@ -50,6 +51,7 @@ export function AnalyticsTab({
   onShedFilterChange,
   onGoToVaccines,
   onGoToLogs,
+  onGoToRates,
   onExportPdf,
 }: AnalyticsTabProps) {
   const { t } = useI18n();
@@ -174,8 +176,47 @@ export function AnalyticsTab({
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+      {/* Egg Production KPI Cards (Separate for clarity) */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="text-xs font-medium text-slate-500">{t('traysColShort')}</div>
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
+            {fmtNum(goodSplit.trays)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">30 {t('eggsWord')} / {t('trayWord')}</div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="text-xs font-medium text-slate-500">{t('looseEggsCol')}</div>
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
+            {fmtNum(goodSplit.loose)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">0–29 {t('eggsWord')}</div>
+        </div>
+
+        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
+          <div className="text-xs font-medium text-rose-700">{t('damagedEggsCol')}</div>
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-rose-800">
+            {fmtNum(kpis?.brokenEggs ?? 0)}
+          </div>
+          <div className="mt-1 text-xs text-rose-600">
+            {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+          <div className="text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
+            {fmtNum(kpis?.goodEggs ?? 0)}
+          </div>
+          <div className="mt-1 text-xs text-emerald-700">
+            {fmtNum(goodSplit.trays)} {t('traysShort')} + {goodSplit.loose} {t('eggsWord')}
+          </div>
+        </div>
+      </div>
+
+      {/* Flock & Feed KPI Cards */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-medium text-slate-500">{t('liveBirds')}</div>
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
@@ -183,16 +224,6 @@ export function AnalyticsTab({
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {t('activeShedsSub', { count: kpis?.activeSheds ?? 0 })}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('totalGoodEggsCol')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.goodEggs ?? 0)}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            {fmtNum(goodSplit.trays)} {t('traysShort')} · {goodSplit.loose} {t('looseEggsCol')} · {fmtNum(kpis?.brokenEggs ?? 0)} {t('damagedEggsCol')}
           </div>
         </div>
 
@@ -224,7 +255,7 @@ export function AnalyticsTab({
           <div className="mt-1 text-xs text-slate-500">{t('per100Eggs')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-4 lg:col-span-1">
           <div className="text-xs font-medium text-slate-500">{t('mortalityShort')}</div>
           <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
             {fmtNum(kpis?.totalMortality ?? 0)}
@@ -243,7 +274,18 @@ export function AnalyticsTab({
       {/* Stock & Profit Summary Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
+            {onGoToRates && (
+              <button
+                type="button"
+                onClick={onGoToRates}
+                className="text-xs font-medium text-emerald-700 hover:underline"
+              >
+                {t('dailyRatesNav')} →
+              </button>
+            )}
+          </div>
           <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
             {fmtRupees(kpis?.totalEggRevenue ?? 0)}
           </div>
