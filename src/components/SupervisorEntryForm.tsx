@@ -21,10 +21,7 @@ import {
 } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
-const BAG_50_KG = 50;
-const BAG_25_KG = 25;
-
-type FeedUnit = 'tons' | 'kg' | 'g' | 'bags25' | 'bags50';
+type FeedUnit = 'kg' | 'tons';
 
 interface FeedRow {
   feed_item_id: string;
@@ -35,9 +32,6 @@ interface FeedRow {
 function rowToKg(row: FeedRow): number {
   const q = Math.max(0, Number(row.quantity || 0));
   if (row.unit === 'tons') return q * KG_PER_TON;
-  if (row.unit === 'bags50') return q * BAG_50_KG;
-  if (row.unit === 'bags25') return q * BAG_25_KG;
-  if (row.unit === 'g') return q / 1000;
   return q;
 }
 
@@ -137,8 +131,8 @@ export function SupervisorEntryForm({
         if (addIds.has(f.feed_item_id)) {
           nextAdd.push({
             feed_item_id: String(f.feed_item_id),
-            quantity: f.quantity_kg < 1 ? String(Math.round(f.quantity_kg * 1000)) : String(f.quantity_kg),
-            unit: f.quantity_kg < 1 ? 'g' : 'kg',
+            quantity: String(f.quantity_kg),
+            unit: 'kg',
           });
         } else {
           nextIng.push({
@@ -682,13 +676,7 @@ export function SupervisorEntryForm({
                       prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
                     )
                   }
-                  placeholder={
-                    row.unit === 'tons'
-                      ? 'e.g. 0.5'
-                      : row.unit === 'bags25' || row.unit === 'bags50'
-                      ? t('bagsPlaceholder')
-                      : t('feedPlaceholder')
-                  }
+                  placeholder={row.unit === 'tons' ? 'e.g. 0.5' : t('feedPlaceholder')}
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
                 />
 
@@ -705,9 +693,6 @@ export function SupervisorEntryForm({
                 >
                   <option value="kg">{t('unitKg')}</option>
                   <option value="tons">{t('unitTons')}</option>
-                  <option value="bags25">{t('unitBags25')}</option>
-                  <option value="bags50">{t('unitBags')}</option>
-                  <option value="g">{t('unitGrams')}</option>
                 </select>
 
                 {ingredientRows.length > 1 && (
@@ -779,7 +764,7 @@ export function SupervisorEntryForm({
                           prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r))
                         )
                       }
-                      placeholder="0"
+                      placeholder={row.unit === 'tons' ? 'e.g. 0.05' : 'e.g. 0.5'}
                       className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600"
                     />
 
@@ -794,11 +779,8 @@ export function SupervisorEntryForm({
                       }
                       className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
                     >
-                      <option value="g">{t('unitGrams')}</option>
                       <option value="kg">{t('unitKg')}</option>
                       <option value="tons">{t('unitTons')}</option>
-                      <option value="bags25">{t('unitBags25')}</option>
-                      <option value="bags50">{t('unitBags')}</option>
                     </select>
 
                     <button
@@ -820,7 +802,7 @@ export function SupervisorEntryForm({
               onClick={() =>
                 setAdditiveRows((prev) => [
                   ...prev,
-                  { feed_item_id: pickNextUnused(additiveItems, prev), quantity: '', unit: 'g' },
+                  { feed_item_id: pickNextUnused(additiveItems, prev), quantity: '', unit: 'kg' },
                 ])
               }
               className="inline-flex items-center gap-1 rounded-lg border border-dashed border-sky-300 bg-sky-50/40 px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-50"
