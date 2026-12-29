@@ -413,8 +413,8 @@ export function SupervisorEntryForm({
               </span>
             )}
           </div>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <div className="text-base font-semibold tabular-nums text-slate-900">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 text-base font-semibold tabular-nums text-slate-900">
               {selectedShed ? `${selectedShed.age_weeks} ${t('weeksShort')}` : '—'}{' '}
               {selectedShed && (
                 <span className="text-xs font-normal text-slate-500">
@@ -422,7 +422,7 @@ export function SupervisorEntryForm({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {selectedShed && (
                 <button
                   type="button"
@@ -433,7 +433,7 @@ export function SupervisorEntryForm({
                     }
                     setShowAgeEditor((v) => !v);
                   }}
-                  className="text-xs font-medium text-emerald-700 hover:underline"
+                  className="inline-flex items-center rounded-md border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
                 >
                   {selectedShed.age_set ? t('edit') : t('setAge')}
                 </button>
@@ -471,7 +471,7 @@ export function SupervisorEntryForm({
             <input
               type="number"
               min="0"
-              step="1"
+              step={ageUnit === 'weeks' ? '0.1' : '1'}
               value={ageInput}
               onChange={(e) => setAgeInput(e.target.value)}
               placeholder={ageUnit === 'weeks' ? 'e.g. 28' : 'e.g. 196'}
