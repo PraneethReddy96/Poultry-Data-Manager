@@ -6,10 +6,7 @@ import { KG_PER_TON, fmtNum, fmtTons, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 import { PhotoUploadField } from './PhotoUploadField';
 
-const BAG_50_KG = 50;
-const BAG_25_KG = 25;
-
-type FeedLoadUnit = 'tons' | 'kg' | 'bags25' | 'bags50';
+type FeedLoadUnit = 'kg' | 'tons';
 
 interface FeedLoadFormProps {
   feedCatalog: FeedCategory[];
@@ -67,13 +64,7 @@ export function FeedLoadForm({
 
   const rawQty = Number(quantity || 0);
   const quantityKg =
-    unit === 'tons'
-      ? Number((rawQty * KG_PER_TON).toFixed(2))
-      : unit === 'bags50'
-      ? Number((rawQty * BAG_50_KG).toFixed(2))
-      : unit === 'bags25'
-      ? Number((rawQty * BAG_25_KG).toFixed(2))
-      : rawQty;
+    unit === 'tons' ? Number((rawQty * KG_PER_TON).toFixed(2)) : rawQty;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -232,29 +223,23 @@ export function FeedLoadForm({
               inputMode="decimal"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder={
-                unit === 'tons' ? 'e.g. 5.0' : unit === 'kg' ? 'e.g. 5000' : t('bagsPlaceholder')
-              }
+              placeholder={unit === 'tons' ? 'e.g. 5.0' : 'e.g. 900'}
               className="h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value as FeedLoadUnit)}
-              className="h-[40px] w-[46%] min-w-[105px] max-w-[155px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-[42%] min-w-[96px] max-w-[140px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
               <option value="kg">{t('unitKg')}</option>
               <option value="tons">{t('unitTons')}</option>
-              <option value="bags25">{t('unitBags25')}</option>
-              <option value="bags50">{t('unitBags')}</option>
             </select>
           </div>
           {rawQty > 0 && (
             <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
               {unit === 'tons'
                 ? `= ${fmtNum(quantityKg, 1)} ${t('kg')}`
-                : unit === 'kg'
-                ? `= ${fmtTons(quantityKg)} ${t('tons')}`
-                : `= ${fmtTons(quantityKg)} ${t('tons')} (${fmtNum(quantityKg, 1)} ${t('kg')})`}
+                : `= ${fmtTons(quantityKg)} ${t('tons')}`}
             </div>
           )}
         </div>

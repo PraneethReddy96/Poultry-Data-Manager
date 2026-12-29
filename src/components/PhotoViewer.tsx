@@ -18,16 +18,36 @@ export function PhotoBadgeButton({ photos = [], title, onDelete }: PhotoBadgeBut
     return <span className="text-xs text-slate-300">—</span>;
   }
 
+  const MAX_THUMBS = 3;
+  const visible = photos.slice(0, MAX_THUMBS);
+  const extra = photos.length - visible.length;
+
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 hover:bg-sky-100"
+        className="group inline-flex items-center gap-1 rounded-lg p-0.5 hover:bg-slate-100"
         title={t('photoCountLabel', { count: photos.length })}
       >
-        <Camera className="h-3.5 w-3.5" />
-        <span className="tabular-nums">{photos.length}</span>
+        {visible.map((p) => (
+          <img
+            key={p.id}
+            src={p.url}
+            alt={p.caption || t('photosLabel')}
+            className="h-8 w-8 rounded-md border border-slate-200 bg-slate-100 object-cover transition-transform group-hover:scale-105"
+          />
+        ))}
+        {extra > 0 ? (
+          <span className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-md border border-sky-200 bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800 tabular-nums">
+            +{extra}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-0.5 pl-0.5 text-[11px] font-medium text-sky-700 tabular-nums">
+            <Camera className="h-3 w-3" />
+            {photos.length}
+          </span>
+        )}
       </button>
 
       {open && (
