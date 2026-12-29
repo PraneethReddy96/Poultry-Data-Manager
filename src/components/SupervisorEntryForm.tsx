@@ -90,7 +90,7 @@ export function SupervisorEntryForm({
 
   // Feed rows (Feed Ingredients + Minerals & Additives)
   const [ingredientRows, setIngredientRows] = useState<FeedRow[]>([
-    { feed_item_id: '', quantity: '', unit: 'tons' },
+    { feed_item_id: '', quantity: '', unit: 'kg' },
   ]);
   const [additiveRows, setAdditiveRows] = useState<FeedRow[]>([]);
 
@@ -143,15 +143,15 @@ export function SupervisorEntryForm({
         } else {
           nextIng.push({
             feed_item_id: String(f.feed_item_id),
-            quantity: String(Number((f.quantity_kg / KG_PER_TON).toFixed(4))),
-            unit: 'tons',
+            quantity: String(f.quantity_kg),
+            unit: 'kg',
           });
         }
       }
       if (nextIng.length === 0 && allIngredientFallback.length > 0 && ingIds.size >= 0) {
-        nextIng.push({ feed_item_id: String(allIngredientFallback[0].id), quantity: '', unit: 'tons' });
+        nextIng.push({ feed_item_id: String(allIngredientFallback[0].id), quantity: '', unit: 'kg' });
       }
-      setIngredientRows(nextIng.length > 0 ? nextIng : [{ feed_item_id: '', quantity: '', unit: 'tons' }]);
+      setIngredientRows(nextIng.length > 0 ? nextIng : [{ feed_item_id: '', quantity: '', unit: 'kg' }]);
       setAdditiveRows(nextAdd);
 
       setMortality(String(editingLog.mortality));
@@ -323,7 +323,7 @@ export function SupervisorEntryForm({
         setLooseEggsStr('0');
         setDamageEggs('0');
         setIngredientRows([
-          { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'tons' },
+          { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'kg' },
         ]);
         setAdditiveRows([]);
         setMortality('0');
@@ -397,7 +397,7 @@ export function SupervisorEntryForm({
           />
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
               <CalendarClock className="h-3.5 w-3.5 text-emerald-700" />
@@ -627,11 +627,16 @@ export function SupervisorEntryForm({
       <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm font-semibold text-slate-900">{t('feedIngredientsUsage')}</div>
-          <div className="text-xs font-medium text-slate-600">
+          <div className="text-xs font-medium text-slate-600 tabular-nums">
             {t('totalFeedLabel')}{' '}
-            <strong className="tabular-nums text-emerald-700">
+            <strong className="text-emerald-700">
               {fmtTons(totalFeedKg)} {t('tons')}
             </strong>
+            {totalFeedKg > 0 && (
+              <span className="ml-1 text-slate-400">
+                ({fmtNum(totalFeedKg, totalFeedKg % 1 === 0 ? 0 : 1)} {t('kg')})
+              </span>
+            )}
           </div>
         </div>
 
@@ -698,8 +703,8 @@ export function SupervisorEntryForm({
                   }
                   className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600"
                 >
-                  <option value="tons">{t('unitTons')}</option>
                   <option value="kg">{t('unitKg')}</option>
+                  <option value="tons">{t('unitTons')}</option>
                   <option value="bags25">{t('unitBags25')}</option>
                   <option value="bags50">{t('unitBags')}</option>
                   <option value="g">{t('unitGrams')}</option>
@@ -725,7 +730,7 @@ export function SupervisorEntryForm({
             onClick={() =>
               setIngredientRows((prev) => [
                 ...prev,
-                { feed_item_id: pickNextUnused(allIngredientFallback, prev), quantity: '', unit: 'tons' },
+                { feed_item_id: pickNextUnused(allIngredientFallback, prev), quantity: '', unit: 'kg' },
               ])
             }
             className="mt-2.5 inline-flex items-center gap-1 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"

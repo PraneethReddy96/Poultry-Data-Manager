@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, FileDown, IndianRupee } from 'lucide-react';
 import { api } from '../../api';
 import type { DailyRatesResponse, Shed } from '../../types';
-import { KG_PER_TON, daysAgoLocal, fmtNum, fmtRupees, fmtTons, formatShortDate, kgToTons, splitEggsToTrays, todayLocal } from '../../utils/format';
+import { KG_PER_TON, daysAgoLocal, fmtCompactNum, fmtCompactRupees, fmtNum, fmtRupees, fmtTons, formatShortDate, kgToTons, splitEggsToTrays, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoBadgeButton } from '../PhotoViewer';
+import { KpiValue } from '../KpiValue';
 
 interface DailyRatesProfitTabProps {
   data: DailyRatesResponse | null;
@@ -173,14 +174,14 @@ export function DailyRatesProfitTab({
   return (
     <div className="space-y-6">
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium text-slate-500">{t('shed')}</label>
             <select
               value={shedFilter}
               onChange={(e) => onShedFilterChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+              className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 sm:w-auto"
             >
               <option value="all">
                 {t('allSheds')} ({sheds.length})
@@ -192,23 +193,25 @@ export function DailyRatesProfitTab({
               ))}
             </select>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-500">{t('from')}</label>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => onFromChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-500">{t('to')}</label>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => onToChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-            />
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-medium text-slate-500">{t('from')}</label>
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => onFromChange(e.target.value)}
+                className="h-[38px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 sm:w-auto sm:px-3"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-medium text-slate-500">{t('to')}</label>
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => onToChange(e.target.value)}
+                className="h-[38px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 sm:w-auto sm:px-3"
+              />
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -243,107 +246,107 @@ export function DailyRatesProfitTab({
       </div>
 
       {/* Egg Summary Row (Separate cards) */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('traysColShort')}</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(totalSplit.trays)}
-          </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('traysColShort')}</div>
+          <KpiValue exact={fmtNum(totalSplit.trays)} compact={fmtCompactNum(totalSplit.trays)} />
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('looseEggsCol')}</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(totalSplit.loose)}
-          </div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('looseEggsCol')}</div>
+          <KpiValue exact={fmtNum(totalSplit.loose)} />
         </div>
-        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
-          <div className="text-xs font-medium text-rose-700">{t('damagedEggsCol')}</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums text-rose-800">
-            {fmtNum(totals.brokenEggs)}
-          </div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-rose-700">{t('damagedEggsCol')}</div>
+          <KpiValue
+            exact={fmtNum(totals.brokenEggs)}
+            compact={fmtCompactNum(totals.brokenEggs)}
+            className="text-rose-800"
+          />
         </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-          <div className="text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums text-emerald-900">
-            {fmtNum(totals.goodEggs)}
-          </div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
+          <KpiValue
+            exact={fmtNum(totals.goodEggs)}
+            compact={fmtCompactNum(totals.goodEggs)}
+            className="text-emerald-900"
+          />
         </div>
       </div>
 
       {/* Profit Summary Row */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedUsed')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtTons(totals.feedKg)} <span className="text-xs font-normal text-slate-500">{t('tons')}</span>
-          </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedUsed')}</div>
+          <KpiValue
+            exact={fmtTons(totals.feedKg)}
+            compact={fmtCompactNum(kgToTons(totals.feedKg))}
+            unit={t('tons')}
+          />
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtRupees(totals.revenue)}
-          </div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
+          <KpiValue exact={fmtRupees(totals.revenue)} compact={fmtCompactRupees(totals.revenue)} />
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedCostKpi')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-amber-800">
-            {fmtRupees(totals.feedCost)}
-          </div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedCostKpi')}</div>
+          <KpiValue
+            exact={fmtRupees(totals.feedCost)}
+            compact={fmtCompactRupees(totals.feedCost)}
+            className="text-amber-800"
+          />
         </div>
         <div
-          className={`rounded-xl border p-4 ${
+          className={`min-w-0 overflow-hidden rounded-xl border p-3.5 sm:p-4 ${
             totals.profit >= 0
               ? 'border-emerald-200 bg-emerald-50/70'
               : 'border-rose-200 bg-rose-50/70'
           }`}
         >
           <div
-            className={`text-xs font-medium ${
+            className={`truncate text-xs font-medium ${
               totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-800'
             }`}
           >
             {t('netProfitKpi')}
           </div>
-          <div
-            className={`mt-1 text-xl font-semibold tabular-nums ${
-              totals.profit >= 0 ? 'text-emerald-900' : 'text-rose-900'
-            }`}
-          >
-            {fmtRupees(totals.profit)}
-          </div>
+          <KpiValue
+            exact={fmtRupees(totals.profit)}
+            compact={fmtCompactRupees(totals.profit)}
+            className={totals.profit >= 0 ? 'text-emerald-900' : 'text-rose-900'}
+          />
         </div>
       </div>
 
       {/* Prominent Quick Set Rate Card (Two-way ₹/Egg <-> ₹/Tray) */}
       <form
         onSubmit={handleQuickSave}
-        className="rounded-xl border-2 border-emerald-200 bg-white p-5 shadow-sm"
+        className="rounded-xl border-2 border-emerald-200 bg-white p-4 shadow-sm sm:p-5"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-emerald-900">{t('quickSetRatesTitle')}</h3>
             <p className="mt-0.5 text-xs text-slate-500">
               {t('eggRatePerEggCol')} ↔ {t('eggRatePerTrayCol')} (1 {t('trayWord')} = 30 {t('eggsWord')})
             </p>
           </div>
           {data?.latestEggRate ? (
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 tabular-nums">
+            <span className="max-w-full truncate rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 tabular-nums">
               {fmtRupees(data.latestEggRate / 30, 2)} / {t('eggSingular')} · {fmtRupees(data.latestEggRate, 0)} / {t('trayWord')}
             </span>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium text-slate-600">{t('date')}</label>
             <input
               type="date"
               value={quickDate}
               onChange={(e) => setQuickDate(e.target.value)}
               required
-              className="h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-semibold text-slate-700">{t('eggRatePerEggCol')}</label>
             <input
               type="number"
@@ -358,10 +361,10 @@ export function DailyRatesProfitTab({
               placeholder={
                 data?.latestEggRate ? fmtRateInput(data.latestEggRate / 30, 2) : 'e.g. 5.50'
               }
-              className="h-[40px] w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-medium tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-medium tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-semibold text-slate-700">{t('eggRatePerTrayCol')}</label>
             <input
               type="number"
@@ -374,10 +377,10 @@ export function DailyRatesProfitTab({
                 setQuickEggRate(raw === '' ? '' : fmtRateInput(Number(raw) / 30, 2));
               }}
               placeholder={data?.latestEggRate ? fmtRateInput(data.latestEggRate, 2) : 'e.g. 165'}
-              className="h-[40px] w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-medium tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-medium tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium text-slate-600">
               {t('feedRateKgCol')} <span className="font-normal text-slate-400">({t('optional')})</span>
             </label>
@@ -388,13 +391,13 @@ export function DailyRatesProfitTab({
               value={quickFeedRate}
               onChange={(e) => setQuickFeedRate(e.target.value)}
               placeholder={data?.latestFeedRate ? fmtRateInput(data.latestFeedRate * KG_PER_TON, 0) : 'Auto'}
-              className="h-[40px] w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm tabular-nums outline-none focus:border-emerald-600"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-right text-sm tabular-nums outline-none focus:border-emerald-600"
             />
           </div>
           <button
             type="submit"
             disabled={savingQuick || (!quickTrayRate && !quickFeedRate)}
-            className="h-[40px] rounded-lg bg-emerald-700 px-5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+            className="h-[40px] w-full rounded-lg bg-emerald-700 px-5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             {savingQuick ? t('saving') : t('applyToDate')}
           </button>

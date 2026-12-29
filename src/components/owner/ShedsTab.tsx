@@ -333,15 +333,15 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 text-xs">
-              <div>
-                <div className="text-slate-500">{t('liveCapacity')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
+            <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-xs sm:grid-cols-3">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('liveCapacity')}</div>
+                <div className="mt-0.5 break-words font-semibold tabular-nums text-slate-900">
                   {fmtNum(shed.live_birds)} / {fmtNum(shed.capacity)}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-500">{t('flockAge')}</div>
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('flockAge')}</div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-slate-900">
                   <span>
                     {shed.age_weeks} {t('weeksShort')}
@@ -353,9 +353,9 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                   )}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-500">{t('placed')}</div>
-                <div className="mt-0.5 font-semibold text-slate-900">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('placed')}</div>
+                <div className="mt-0.5 truncate font-semibold text-slate-900">
                   {formatShortDate(shed.placement_date)}
                 </div>
               </div>

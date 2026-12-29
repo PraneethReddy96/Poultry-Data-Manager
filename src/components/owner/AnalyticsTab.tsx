@@ -14,9 +14,10 @@ import {
 } from 'recharts';
 import { AlertTriangle, Clock, Download, FileDown } from 'lucide-react';
 import type { AnalyticsResponse, Shed } from '../../types';
-import { daysAgoLocal, fmtNum, fmtRupees, fmtTons, formatShortDate, formatTraysAndEggs, splitEggsToTrays, todayLocal } from '../../utils/format';
+import { daysAgoLocal, fmtCompactNum, fmtCompactRupees, fmtNum, fmtRupees, fmtTons, formatShortDate, formatTraysAndEggs, kgToTons, splitEggsToTrays, todayLocal } from '../../utils/format';
 import { api } from '../../api';
 import { useI18n } from '../../i18n/I18nContext';
+import { KpiValue } from '../KpiValue';
 
 interface AnalyticsTabProps {
   analytics: AnalyticsResponse | null;
@@ -73,14 +74,14 @@ export function AnalyticsTab({
   return (
     <div className="space-y-6">
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium text-slate-500">{t('shed')}</label>
             <select
               value={shedFilter}
               onChange={(e) => onShedFilterChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+              className="h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 sm:w-auto"
             >
               <option value="all">
                 {t('allSheds')} ({sheds.length})
@@ -92,23 +93,25 @@ export function AnalyticsTab({
               ))}
             </select>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-500">{t('from')}</label>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => onFromChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-500">{t('to')}</label>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => onToChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
-            />
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-medium text-slate-500">{t('from')}</label>
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => onFromChange(e.target.value)}
+                className="h-[38px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 sm:w-auto sm:px-3"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-medium text-slate-500">{t('to')}</label>
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => onToChange(e.target.value)}
+                className="h-[38px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 sm:w-auto sm:px-3"
+              />
+            </div>
           </div>
         </div>
 
@@ -177,157 +180,151 @@ export function AnalyticsTab({
       )}
 
       {/* Egg Production KPI Cards (Separate for clarity) */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('traysColShort')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(goodSplit.trays)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">30 {t('eggsWord')} / {t('trayWord')}</div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('traysColShort')}</div>
+          <KpiValue exact={fmtNum(goodSplit.trays)} compact={fmtCompactNum(goodSplit.trays)} />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">30 {t('eggsWord')} / {t('trayWord')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('looseEggsCol')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(goodSplit.loose)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">0–29 {t('eggsWord')}</div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('looseEggsCol')}</div>
+          <KpiValue exact={fmtNum(goodSplit.loose)} />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">0–29 {t('eggsWord')}</div>
         </div>
 
-        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
-          <div className="text-xs font-medium text-rose-700">{t('damagedEggsCol')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-rose-800">
-            {fmtNum(kpis?.brokenEggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-rose-600">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-rose-700">{t('damagedEggsCol')}</div>
+          <KpiValue
+            exact={fmtNum(kpis?.brokenEggs ?? 0)}
+            compact={fmtCompactNum(kpis?.brokenEggs ?? 0)}
+            className="text-rose-800"
+          />
+          <div className="mt-1 truncate text-[11px] text-rose-600 sm:text-xs">
             {t('brokenPctSub', { pct: kpis?.brokenPct ?? 0 })}
           </div>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-          <div className="text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
-            {fmtNum(kpis?.goodEggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-emerald-700">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
+          <KpiValue
+            exact={fmtNum(kpis?.goodEggs ?? 0)}
+            compact={fmtCompactNum(kpis?.goodEggs ?? 0)}
+            className="text-emerald-900"
+          />
+          <div className="mt-1 truncate text-[11px] text-emerald-700 sm:text-xs">
             {fmtNum(goodSplit.trays)} {t('traysShort')} + {goodSplit.loose} {t('eggsWord')}
           </div>
         </div>
       </div>
 
       {/* Flock & Feed KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('liveBirds')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.liveBirds ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('liveBirds')}</div>
+          <KpiValue exact={fmtNum(kpis?.liveBirds ?? 0)} compact={fmtCompactNum(kpis?.liveBirds ?? 0)} />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
             {t('activeShedsSub', { count: kpis?.activeSheds ?? 0 })}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('avgLayRate')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-700">
-            {fmtNum(kpis?.avgLayRatePct ?? 0, 1)}%
-          </div>
-          <div className="mt-1 text-xs text-slate-500">{t('henDayAvg')}</div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('avgLayRate')}</div>
+          <KpiValue exact={`${fmtNum(kpis?.avgLayRatePct ?? 0, 1)}%`} className="text-emerald-700" />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">{t('henDayAvg')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedUsed')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtTons(kpis?.totalFeedKg ?? 0)}{' '}
-            <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedUsed')}</div>
+          <KpiValue
+            exact={fmtTons(kpis?.totalFeedKg ?? 0)}
+            compact={fmtCompactNum(kgToTons(kpis?.totalFeedKg ?? 0))}
+            unit={t('tons')}
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
             {t('gPerBirdDay', { val: fmtNum(kpis?.feedPerBirdGrams ?? 0, 1) })}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedEfficiency')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.feedPer100EggsKg ?? 0, 2)}{' '}
-            <span className="text-sm font-normal text-slate-500">{t('kg')}</span>
-          </div>
-          <div className="mt-1 text-xs text-slate-500">{t('per100Eggs')}</div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedEfficiency')}</div>
+          <KpiValue exact={fmtNum(kpis?.feedPer100EggsKg ?? 0, 2)} unit={t('kg')} />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">{t('per100Eggs')}</div>
         </div>
 
-        <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-4 lg:col-span-1">
-          <div className="text-xs font-medium text-slate-500">{t('mortalityShort')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(kpis?.totalMortality ?? 0)}
-            {(kpis?.totalCulling ?? 0) > 0 && (
-              <span className="ml-1 text-xs font-normal text-slate-500">
-                (+{fmtNum(kpis?.totalCulling ?? 0)})
-              </span>
-            )}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
+        <div className="col-span-2 min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 lg:col-span-1">
+          <div className="truncate text-xs font-medium text-slate-500">{t('mortalityShort')}</div>
+          <KpiValue
+            exact={
+              (kpis?.totalCulling ?? 0) > 0
+                ? `${fmtNum(kpis?.totalMortality ?? 0)} (+${fmtNum(kpis?.totalCulling ?? 0)})`
+                : fmtNum(kpis?.totalMortality ?? 0)
+            }
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
             {t('pctOfFlock', { pct: fmtNum(kpis?.mortalityPct ?? 0, 2) })}
           </div>
         </div>
       </div>
 
       {/* Stock & Profit Summary Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
+            <div className="truncate text-xs font-medium text-slate-500">{t('eggRevenueKpi')}</div>
             {onGoToRates && (
               <button
                 type="button"
                 onClick={onGoToRates}
-                className="text-xs font-medium text-emerald-700 hover:underline"
+                className="shrink-0 text-xs font-medium text-emerald-700 hover:underline"
               >
                 {t('dailyRatesNav')} →
               </button>
             )}
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-            {fmtRupees(kpis?.totalEggRevenue ?? 0)}
-          </div>
-          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+          <KpiValue
+            exact={fmtRupees(kpis?.totalEggRevenue ?? 0)}
+            compact={fmtCompactRupees(kpis?.totalEggRevenue ?? 0)}
+          />
+          <div className="mt-0.5 truncate text-xs text-slate-500 tabular-nums">
             {formatTraysAndEggs(kpis?.goodEggs ?? 0, t('traysShort'), t('eggsWord'))} ·{' '}
             {fmtRupees(kpis?.latestEggRatePerTray ?? 0, 0)}/{t('trayWord')} (
             {fmtRupees((kpis?.latestEggRatePerTray ?? 0) / 30, 2)}/{t('eggSingular')})
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('feedCostKpi')}</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-amber-800">
-            {fmtRupees(kpis?.totalFeedCost ?? 0)}
-          </div>
-          <div className="mt-0.5 text-xs text-slate-500">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedCostKpi')}</div>
+          <KpiValue
+            exact={fmtRupees(kpis?.totalFeedCost ?? 0)}
+            compact={fmtCompactRupees(kpis?.totalFeedCost ?? 0)}
+            className="text-amber-800"
+          />
+          <div className="mt-0.5 truncate text-xs text-slate-500">
             {fmtTons(kpis?.totalFeedKg ?? 0)} {t('tons')} · {t('feedStockBalance')}: {fmtTons(kpis?.currentFeedStockKg ?? 0)} {t('tons')}
           </div>
         </div>
 
         <div
-          className={`rounded-xl border p-4 ${
+          className={`min-w-0 overflow-hidden rounded-xl border p-4 ${
             (kpis?.totalProfit ?? 0) >= 0
               ? 'border-emerald-200 bg-emerald-50/70'
               : 'border-rose-200 bg-rose-50/70'
           }`}
         >
           <div
-            className={`text-xs font-medium ${
+            className={`truncate text-xs font-medium ${
               (kpis?.totalProfit ?? 0) >= 0 ? 'text-emerald-800' : 'text-rose-800'
             }`}
           >
             {t('netProfitKpi')}
           </div>
-          <div
-            className={`mt-1 text-xl font-semibold tabular-nums ${
-              (kpis?.totalProfit ?? 0) >= 0 ? 'text-emerald-900' : 'text-rose-900'
-            }`}
-          >
-            {fmtRupees(kpis?.totalProfit ?? 0)}
-          </div>
-          <div className="mt-0.5 text-xs text-slate-600">
+          <KpiValue
+            exact={fmtRupees(kpis?.totalProfit ?? 0)}
+            compact={fmtCompactRupees(kpis?.totalProfit ?? 0)}
+            className={(kpis?.totalProfit ?? 0) >= 0 ? 'text-emerald-900' : 'text-rose-900'}
+          />
+          <div className="mt-0.5 truncate text-xs text-slate-600">
             {t('avgPerDayProfit', { val: fmtRupees(kpis?.avgProfitPerDay ?? 0) })}
           </div>
         </div>
@@ -461,28 +458,28 @@ export function AnalyticsTab({
           </button>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg bg-emerald-50 p-3">
-            <div className="text-xs text-emerald-700">{t('statusCompleted')}</div>
-            <div className="text-xl font-semibold tabular-nums text-emerald-900">
-              {kpis?.vaccinesCompleted ?? 0}
+          <div className="min-w-0 overflow-hidden rounded-lg bg-emerald-50 p-3">
+            <div className="truncate text-xs text-emerald-700">{t('statusCompleted')}</div>
+            <div className="truncate text-lg font-semibold tabular-nums text-emerald-900 sm:text-xl">
+              {fmtNum(kpis?.vaccinesCompleted ?? 0)}
             </div>
           </div>
-          <div className="rounded-lg bg-amber-50 p-3">
-            <div className="text-xs text-amber-700">{t('statusDueToday')}</div>
-            <div className="text-xl font-semibold tabular-nums text-amber-900">
-              {kpis?.vaccinesDueToday ?? 0}
+          <div className="min-w-0 overflow-hidden rounded-lg bg-amber-50 p-3">
+            <div className="truncate text-xs text-amber-700">{t('statusDueToday')}</div>
+            <div className="truncate text-lg font-semibold tabular-nums text-amber-900 sm:text-xl">
+              {fmtNum(kpis?.vaccinesDueToday ?? 0)}
             </div>
           </div>
-          <div className="rounded-lg bg-rose-50 p-3">
-            <div className="text-xs text-rose-700">{t('statusOverdue')}</div>
-            <div className="text-xl font-semibold tabular-nums text-rose-900">
-              {kpis?.vaccinesOverdue ?? 0}
+          <div className="min-w-0 overflow-hidden rounded-lg bg-rose-50 p-3">
+            <div className="truncate text-xs text-rose-700">{t('statusOverdue')}</div>
+            <div className="truncate text-lg font-semibold tabular-nums text-rose-900 sm:text-xl">
+              {fmtNum(kpis?.vaccinesOverdue ?? 0)}
             </div>
           </div>
-          <div className="rounded-lg bg-sky-50 p-3">
-            <div className="text-xs text-sky-700">{t('statusUpcoming')}</div>
-            <div className="text-xl font-semibold tabular-nums text-sky-900">
-              {kpis?.vaccinesUpcoming ?? 0}
+          <div className="min-w-0 overflow-hidden rounded-lg bg-sky-50 p-3">
+            <div className="truncate text-xs text-sky-700">{t('statusUpcoming')}</div>
+            <div className="truncate text-lg font-semibold tabular-nums text-sky-900 sm:text-xl">
+              {fmtNum(kpis?.vaccinesUpcoming ?? 0)}
             </div>
           </div>
         </div>

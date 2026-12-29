@@ -128,7 +128,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                 onClick={() => {
                   if (!editingLog) setSelectedShedId(shed.id);
                 }}
-                className={`rounded-xl border bg-white p-4 text-left transition-colors ${
+                className={`min-w-0 overflow-hidden rounded-xl border bg-white p-4 text-left transition-colors ${
                   selectedShedId === shed.id && !editingLog
                     ? 'border-emerald-500 ring-1 ring-emerald-500/20'
                     : 'border-slate-200 hover:border-slate-300'

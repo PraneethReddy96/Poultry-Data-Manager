@@ -2,8 +2,9 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import type { SalesResponse, Shed } from '../../types';
-import { fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
+import { fmtCompactNum, fmtCompactRupees, fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
+import { KpiValue } from '../KpiValue';
 
 interface SalesRegisterTabProps {
   data: SalesResponse | null;
@@ -79,48 +80,47 @@ export function SalesRegisterTab({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid flex-1 grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-            <div className="text-xs font-medium text-emerald-800">{t('totalRevenue')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
-              {fmtRupees(s?.total_revenue ?? 0)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('totalSoldEggs')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtNum(s?.total_eggs_sold ?? 0)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('avgSaleRate')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtRupees(s?.avg_rate ?? 0, 2)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('pendingPayments')}</div>
-            <div
-              className={`mt-1.5 text-2xl font-semibold tabular-nums ${
-                (s?.pending_amount ?? 0) > 0 ? 'text-amber-700' : 'text-slate-900'
-              }`}
-            >
-              {fmtRupees(s?.pending_amount ?? 0)}
-            </div>
-          </div>
-        </div>
-
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
         >
-          <Plus className="h-4 w-4" /> {t('recordSale')}
+          <Plus className="h-4 w-4 shrink-0" /> {t('recordSale')}
         </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-emerald-800">{t('totalRevenue')}</div>
+          <KpiValue
+            exact={fmtRupees(s?.total_revenue ?? 0)}
+            compact={fmtCompactRupees(s?.total_revenue ?? 0)}
+            className="text-emerald-900"
+          />
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalSoldEggs')}</div>
+          <KpiValue
+            exact={fmtNum(s?.total_eggs_sold ?? 0)}
+            compact={fmtCompactNum(s?.total_eggs_sold ?? 0)}
+          />
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('avgSaleRate')}</div>
+          <KpiValue exact={fmtRupees(s?.avg_rate ?? 0, 2)} />
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('pendingPayments')}</div>
+          <KpiValue
+            exact={fmtRupees(s?.pending_amount ?? 0)}
+            compact={fmtCompactRupees(s?.pending_amount ?? 0)}
+            className={(s?.pending_amount ?? 0) > 0 ? 'text-amber-700' : 'text-slate-900'}
+          />
+        </div>
       </div>
 
       {showForm && (

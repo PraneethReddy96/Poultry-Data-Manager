@@ -49,7 +49,7 @@ export function FeedLoadForm({
     getFirstFeedItemId(feedCatalog)
   );
   const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState<FeedLoadUnit>('tons');
+  const [unit, setUnit] = useState<FeedLoadUnit>('kg');
   const [costPerTon, setCostPerTon] = useState('');
   const [supplier, setSupplier] = useState('');
   const [notes, setNotes] = useState('');
@@ -155,7 +155,7 @@ export function FeedLoadForm({
 
       {/* Separate Group Toggle: Feed Ingredients vs Minerals & Additives */}
       {inventoryCatalog.length > 1 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {inventoryCatalog.map((cat, idx) => (
             <button
               key={cat.id}
@@ -164,7 +164,7 @@ export function FeedLoadForm({
                 setActiveGroupIdx(idx);
                 if (cat.items[0]) setSelectedFeedItemId(String(cat.items[0].id));
               }}
-              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`min-w-0 truncate rounded-lg border px-3 py-2 text-xs font-semibold transition-colors sm:px-3.5 ${
                 activeGroupIdx === idx
                   ? 'border-emerald-600 bg-emerald-700 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -224,7 +224,7 @@ export function FeedLoadForm({
           <label className="mb-1.5 block text-xs font-medium text-slate-600">
             {t('weightLabel')} *
           </label>
-          <div className="flex gap-2">
+          <div className="flex min-w-0 gap-2">
             <input
               type="number"
               required
@@ -240,10 +240,10 @@ export function FeedLoadForm({
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value as FeedLoadUnit)}
-              className="h-[40px] w-36 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              className="h-[40px] w-[46%] min-w-[105px] max-w-[155px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             >
-              <option value="tons">{t('unitTons')}</option>
               <option value="kg">{t('unitKg')}</option>
+              <option value="tons">{t('unitTons')}</option>
               <option value="bags25">{t('unitBags25')}</option>
               <option value="bags50">{t('unitBags')}</option>
             </select>
@@ -252,6 +252,8 @@ export function FeedLoadForm({
             <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
               {unit === 'tons'
                 ? `= ${fmtNum(quantityKg, 1)} ${t('kg')}`
+                : unit === 'kg'
+                ? `= ${fmtTons(quantityKg)} ${t('tons')}`
                 : `= ${fmtTons(quantityKg)} ${t('tons')} (${fmtNum(quantityKg, 1)} ${t('kg')})`}
             </div>
           )}

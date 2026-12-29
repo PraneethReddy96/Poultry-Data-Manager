@@ -203,21 +203,21 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 p-3 text-xs">
-              <div>
-                <div className="text-slate-500">{t('shedsCountLabel')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('shedsCountLabel')}</div>
+                <div className="mt-0.5 truncate font-semibold tabular-nums text-slate-900">
                   {f.shed_count ?? 0}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-500">{t('liveBirds')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('liveBirds')}</div>
+                <div className="mt-0.5 truncate font-semibold tabular-nums text-slate-900">
                   {fmtNum(f.live_birds ?? 0)}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-500">{t('todayTraysLabel')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-emerald-700">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('todayTraysLabel')}</div>
+                <div className="mt-0.5 break-words font-semibold tabular-nums text-emerald-700">
                   {formatTraysAndEggs(
                     f.today_good_eggs ?? Math.round((f.today_eggs_trays ?? 0) * 30),
                     t('traysShort'),
@@ -225,9 +225,9 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
                   )}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-500">{t('supervisorsCountLabel')}</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
+              <div className="min-w-0">
+                <div className="truncate text-slate-500">{t('supervisorsCountLabel')}</div>
+                <div className="mt-0.5 truncate font-semibold tabular-nums text-slate-900">
                   {f.supervisor_count ?? 0}
                 </div>
               </div>

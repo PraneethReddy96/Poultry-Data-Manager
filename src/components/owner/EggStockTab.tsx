@@ -1,6 +1,7 @@
 import type { EggStockResponse } from '../../types';
-import { fmtNum, formatShortDate, formatTraysAndEggs, splitEggsToTrays } from '../../utils/format';
+import { fmtCompactNum, fmtNum, formatShortDate, formatTraysAndEggs, splitEggsToTrays } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
+import { KpiValue } from '../KpiValue';
 
 interface EggStockTabProps {
   data: EggStockResponse | null;
@@ -13,43 +14,49 @@ export function EggStockTab({ data }: EggStockTabProps) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-          <div className="text-xs font-medium text-emerald-800">{t('currentEggStock')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
-            {fmtNum(s?.current_stock_eggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-emerald-800">{t('currentEggStock')}</div>
+          <KpiValue
+            exact={fmtNum(s?.current_stock_eggs ?? 0)}
+            compact={fmtCompactNum(s?.current_stock_eggs ?? 0)}
+            className="text-emerald-900"
+          />
+          <div className="mt-1 truncate text-[11px] font-medium text-emerald-700 tabular-nums sm:text-xs">
             {formatTraysAndEggs(s?.current_stock_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('totalProducedGood')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(s?.total_good_eggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalProducedGood')}</div>
+          <KpiValue
+            exact={fmtNum(s?.total_good_eggs ?? 0)}
+            compact={fmtCompactNum(s?.total_good_eggs ?? 0)}
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 tabular-nums sm:text-xs">
             {formatTraysAndEggs(s?.total_good_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('totalSoldEggs')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtNum(s?.total_sold_eggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalSoldEggs')}</div>
+          <KpiValue
+            exact={fmtNum(s?.total_sold_eggs ?? 0)}
+            compact={fmtCompactNum(s?.total_sold_eggs ?? 0)}
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 tabular-nums sm:text-xs">
             {formatTraysAndEggs(s?.total_sold_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">{t('totalBrokenEggs')}</div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-amber-700">
-            {fmtNum(s?.total_broken_eggs ?? 0)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalBrokenEggs')}</div>
+          <KpiValue
+            exact={fmtNum(s?.total_broken_eggs ?? 0)}
+            compact={fmtCompactNum(s?.total_broken_eggs ?? 0)}
+            className="text-amber-700"
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 tabular-nums sm:text-xs">
             {formatTraysAndEggs(s?.total_broken_eggs ?? 0, t('traysShort'), t('eggsWord'))}
           </div>
         </div>

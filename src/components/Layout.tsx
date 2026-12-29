@@ -181,7 +181,7 @@ export function Layout({
       )}
 
       {/* Main Content */}
-      <div className="lg:pl-60">
+      <div className="min-w-0 overflow-x-hidden lg:pl-60">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -217,7 +217,7 @@ export function Layout({
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">{children}</main>
+        <main className="mx-auto min-w-0 max-w-7xl px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">{children}</main>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}

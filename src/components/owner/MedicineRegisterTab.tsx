@@ -2,8 +2,9 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import type { MedicineLog, Shed } from '../../types';
-import { VACCINE_METHODS, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
+import { VACCINE_METHODS, fmtCompactRupees, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
+import { KpiValue } from '../KpiValue';
 
 interface MedicineRegisterTabProps {
   medicines: MedicineLog[];
@@ -86,11 +87,12 @@ export function MedicineRegisterTab({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white px-5 py-3.5">
-          <div className="text-xs font-medium text-slate-500">{t('totalMedicineCost')}</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">
-            {fmtRupees(totalCost)}
-          </div>
+        <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-3.5 sm:px-5">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalMedicineCost')}</div>
+          <KpiValue
+            exact={fmtRupees(totalCost)}
+            compact={fmtCompactRupees(totalCost)}
+          />
         </div>
 
         <button

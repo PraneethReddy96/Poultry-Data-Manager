@@ -2,11 +2,12 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Trash2, X, FolderCog, Camera } from 'lucide-react';
 import { api } from '../../api';
 import type { FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
-import { fmtRupees, fmtTons, formatShortDate } from '../../utils/format';
+import { fmtCompactNum, fmtCompactRupees, fmtRupees, fmtTons, formatShortDate, kgToTons } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoUploadField } from '../PhotoUploadField';
 import { PhotoBadgeButton } from '../PhotoViewer';
 import { FeedLoadForm } from '../FeedLoadForm';
+import { KpiValue } from '../KpiValue';
 
 interface FeedStockTabProps {
   data: FeedStockResponse | null;
@@ -119,59 +120,67 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid flex-1 grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-            <div className="text-xs font-medium text-emerald-800">{t('feedStockBalance')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-900">
-              {fmtTons(s?.balance_kg ?? 0)} <span className="text-sm font-normal">{t('tons')}</span>
-            </div>
-          </div>
+      {/* Action Bar */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setShowCatalog((v) => !v)}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
+            showCatalog
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <FolderCog className="h-4 w-4 shrink-0" />
+          <span className="truncate">{t('manageFeedCatalog')}</span>
+        </button>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('totalPurchased')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtTons(s?.total_purchased_kg ?? 0)}{' '}
-              <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
-            </div>
-          </div>
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+        >
+          <Plus className="h-4 w-4 shrink-0" /> {t('addFeedStock')}
+        </button>
+      </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('totalUsed')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtTons(s?.total_used_kg ?? 0)}{' '}
-              <span className="text-sm font-normal text-slate-500">{t('tons')}</span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">{t('totalFeedCost')}</div>
-            <div className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900">
-              {fmtRupees(s?.total_cost ?? 0)}
-            </div>
-          </div>
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-emerald-800">{t('feedStockBalance')}</div>
+          <KpiValue
+            exact={fmtTons(s?.balance_kg ?? 0)}
+            compact={fmtCompactNum(kgToTons(s?.balance_kg ?? 0))}
+            unit={t('tons')}
+            className="text-emerald-900"
+            unitClassName="text-emerald-700"
+          />
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setShowCatalog((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2.5 text-sm font-medium transition-colors ${
-              showCatalog
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <FolderCog className="h-4 w-4" /> {t('manageFeedCatalog')}
-          </button>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalPurchased')}</div>
+          <KpiValue
+            exact={fmtTons(s?.total_purchased_kg ?? 0)}
+            compact={fmtCompactNum(kgToTons(s?.total_purchased_kg ?? 0))}
+            unit={t('tons')}
+          />
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setShowForm(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
-          >
-            <Plus className="h-4 w-4" /> {t('addFeedStock')}
-          </button>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalUsed')}</div>
+          <KpiValue
+            exact={fmtTons(s?.total_used_kg ?? 0)}
+            compact={fmtCompactNum(kgToTons(s?.total_used_kg ?? 0))}
+            unit={t('tons')}
+          />
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('totalFeedCost')}</div>
+          <KpiValue
+            exact={fmtRupees(s?.total_cost ?? 0)}
+            compact={fmtCompactRupees(s?.total_cost ?? 0)}
+          />
         </div>
       </div>
 

@@ -52,6 +52,30 @@ export function fmtRupees(n: number, decimals = 0): string {
   })}`;
 }
 
+function trimFixed(val: number, decimals = 2): string {
+  return String(Number(val.toFixed(decimals)));
+}
+
+export function fmtCompactNum(n: number, decimals = 2): string {
+  if (!Number.isFinite(n)) return '0';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs >= 1_00_00_000) return `${sign}${trimFixed(abs / 1_00_00_000, decimals)} Cr`;
+  if (abs >= 1_00_000) return `${sign}${trimFixed(abs / 1_00_000, decimals)} L`;
+  if (abs >= 10_000) return `${sign}${trimFixed(abs / 1_000, 1)} K`;
+  return fmtNum(n, Math.abs(n) % 1 === 0 ? 0 : Math.min(decimals, 2));
+}
+
+export function fmtCompactRupees(n: number, decimals = 2): string {
+  if (!Number.isFinite(n)) return '₹0';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs >= 1_00_00_000) return `${sign}₹${trimFixed(abs / 1_00_00_000, decimals)} Cr`;
+  if (abs >= 1_00_000) return `${sign}₹${trimFixed(abs / 1_00_000, decimals)} L`;
+  if (abs >= 10_000) return `${sign}₹${trimFixed(abs / 1_000, 1)} K`;
+  return fmtRupees(n, Math.abs(n) % 1 === 0 ? 0 : decimals);
+}
+
 export const KG_PER_TON = 1000;
 
 export function kgToTons(kg: number): number {
