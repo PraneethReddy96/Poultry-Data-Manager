@@ -636,37 +636,20 @@ export function SupervisorEntryForm({
           </div>
         </div>
 
-        {/* Live Tray Matrix Breakdown */}
-        {totalEggsNum > 0 && (
-          <div className="mt-3 space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div>
-                <span className="text-slate-500">{t('collectedMatrixLabel')}: </span>
-                <strong className="tabular-nums text-slate-900">
-                  {formatTraysAndEggs(totalEggsNum, t('traysShort'), t('eggsWord'))}
-                </strong>
-                <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(totalEggsNum)})</span>
-              </div>
-              <div>
-                <span className="text-slate-500">{t('damageEggs')}: </span>
-                <strong className="tabular-nums text-rose-700">
-                  {fmtNum(damageNum)} {t('eggsWord')}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500">{t('totalGoodEggsCol')}: </span>
-                <strong className="tabular-nums text-emerald-700">
-                  {formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))}
-                </strong>
-                <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(goodEggsNum)})</span>
-              </div>
-            </div>
-            <div className="text-[11px] text-slate-500 tabular-nums">
-              {t('totalGoodEggsCol')} = {fmtNum(totalEggsNum)} − {fmtNum(damageNum)} ={' '}
-              <strong className="text-emerald-700">{fmtNum(goodEggsNum)}</strong>
-            </div>
+        {/* Total Good Eggs Collected Row */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
+          <span className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+            Total Good Eggs Collected
+          </span>
+          <div className="flex items-baseline gap-2 tabular-nums">
+            <span className="text-lg font-bold text-emerald-900">{fmtNum(goodEggsNum)}</span>
+            {totalEggsNum > 0 && (
+              <span className="text-xs font-medium text-emerald-700">
+                ({formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))})
+              </span>
+            )}
           </div>
-        )}
+        </div>
 
         <div className="mt-4">
           <PhotoUploadField
