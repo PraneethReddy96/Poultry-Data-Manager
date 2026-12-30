@@ -572,23 +572,6 @@ export function SupervisorEntryForm({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-600">
-              {t('totalEggsInputLabel')} *
-            </label>
-            <input
-              type="number"
-              required
-              min="0"
-              step="1"
-              inputMode="numeric"
-              value={totalEggsStr}
-              onChange={(e) => handleTotalEggsChange(e.target.value)}
-              placeholder="e.g. 3003"
-              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600">
               {t('traysCountLabel')}
             </label>
             <input
@@ -634,30 +617,53 @@ export function SupervisorEntryForm({
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-600">
+              {t('totalEggsInputLabel')} *
+            </label>
+            <input
+              type="number"
+              required
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={totalEggsStr}
+              onChange={(e) => handleTotalEggsChange(e.target.value)}
+              placeholder="e.g. 3003"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm font-semibold tabular-nums outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
         </div>
 
         {/* Live Tray Matrix Breakdown */}
         {totalEggsNum > 0 && (
-          <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs sm:grid-cols-3">
-            <div>
-              <span className="text-slate-500">{t('collectedMatrixLabel')}: </span>
-              <strong className="tabular-nums text-slate-900">
-                {formatTraysAndEggs(totalEggsNum, t('traysShort'), t('eggsWord'))}
-              </strong>
-              <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(totalEggsNum)})</span>
+          <div className="mt-3 space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div>
+                <span className="text-slate-500">{t('collectedMatrixLabel')}: </span>
+                <strong className="tabular-nums text-slate-900">
+                  {formatTraysAndEggs(totalEggsNum, t('traysShort'), t('eggsWord'))}
+                </strong>
+                <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(totalEggsNum)})</span>
+              </div>
+              <div>
+                <span className="text-slate-500">{t('damageEggs')}: </span>
+                <strong className="tabular-nums text-rose-700">
+                  {fmtNum(damageNum)} {t('eggsWord')}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">{t('totalGoodEggsCol')}: </span>
+                <strong className="tabular-nums text-emerald-700">
+                  {formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))}
+                </strong>
+                <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(goodEggsNum)})</span>
+              </div>
             </div>
-            <div>
-              <span className="text-slate-500">{t('damageEggs')}: </span>
-              <strong className="tabular-nums text-rose-700">
-                {fmtNum(damageNum)} {t('eggsWord')}
-              </strong>
-            </div>
-            <div>
-              <span className="text-slate-500">{t('goodEggsShort')}: </span>
-              <strong className="tabular-nums text-emerald-700">
-                {formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))}
-              </strong>
-              <span className="ml-1 text-slate-400 tabular-nums">({fmtNum(goodEggsNum)})</span>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              {t('totalGoodEggsCol')} = {fmtNum(totalEggsNum)} − {fmtNum(damageNum)} ={' '}
+              <strong className="text-emerald-700">{fmtNum(goodEggsNum)}</strong>
             </div>
           </div>
         )}

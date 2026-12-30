@@ -216,23 +216,32 @@ export function DailyRatesProfitTab({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {[
+            { label: 'Today', days: 0 },
             { label: '7D', days: 6 },
             { label: '14D', days: 13 },
             { label: '30D', days: 29 },
             { label: '90D', days: 89 },
-          ].map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              onClick={() => {
-                onFromChange(daysAgoLocal(p.days));
-                onToChange(todayLocal());
-              }}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              {p.label}
-            </button>
-          ))}
+          ].map((p) => {
+            const pFrom = daysAgoLocal(p.days);
+            const isActive = from === pFrom && to === todayLocal();
+            return (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => {
+                  onFromChange(pFrom);
+                  onToChange(todayLocal());
+                }}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  isActive
+                    ? 'border-emerald-600 bg-emerald-700 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
           {onExportPdf && (
             <button
               type="button"

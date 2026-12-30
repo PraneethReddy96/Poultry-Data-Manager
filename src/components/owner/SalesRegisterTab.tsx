@@ -2,9 +2,23 @@ import { type FormEvent, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import type { SalesResponse, Shed } from '../../types';
-import { fmtCompactNum, fmtCompactRupees, fmtNum, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
+import {
+  EGGS_PER_TRAY,
+  fmtCompactNum,
+  fmtCompactRupees,
+  fmtNum,
+  fmtRupees,
+  formatShortDate,
+  splitEggsToTrays,
+  todayLocal,
+} from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { KpiValue } from '../KpiValue';
+
+function fmtRateInput(val: number, decimals = 2): string {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  return String(Number(val.toFixed(decimals)));
+}
 
 interface SalesRegisterTabProps {
   data: SalesResponse | null;
@@ -25,30 +39,40 @@ export function SalesRegisterTab({
   const [showForm, setShowForm] = useState(false);
   const [saleDate, setSaleDate] = useState(todayLocal());
   const [shedId, setShedId] = useState<string>('');
-  const [quantityEggs, setQuantityEggs] = useState('');
+  const [traysSold, setTraysSold] = useState('');
+  const [looseSold, setLooseSold] = useState('0');
   const [ratePerEgg, setRatePerEgg] = useState('5.5');
+  const [ratePerTray, setRatePerTray] = useState(fmtRateInput(5.5 * EGGS_PER_TRAY, 2));
   const [buyerName, setBuyerName] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'pending'>('paid');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
   const s = data?.summary;
-  const previewTotal = Math.max(0, Number(quantityEggs || 0)) * Math.max(0, Number(ratePerEgg || 0));
+  const totalSoldEggs =
+    Math.max(0, Math.round(Number(traysSold || 0))) * EGGS_PER_TRAY +
+    Math.max(0, Math.round(Number(looseSold || 0)));
+  const previewTotal = totalSoldEggs * Math.max(0, Number(ratePerEgg || 0));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (totalSoldEggs <= 0) {
+      onError('Enter at least 1 tray or loose egg sold.');
+      return;
+    }
     setSaving(true);
     try {
       await api.createSale({
         sale_date: saleDate,
         shed_id: shedId ? Number(shedId) : null,
-        quantity_eggs: Number(quantityEggs),
-        rate_per_egg: Number(ratePerEgg),
+        quantity_eggs: totalSoldEggs,
+        rate_per_egg: Number(ratePerEgg || 0),
         buyer_name: buyerName,
         payment_status: paymentStatus,
         notes,
       });
-      setQuantityEggs('');
+      setTraysSold('');
+      setLooseSold('0');
       setBuyerName('');
       setNotes('');
       setShowForm(false);
@@ -173,29 +197,86 @@ export function SalesRegisterTab({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">{t('quantitySold')} *</label>
-              <input
-                type="number"
-                required
-                min="1"
-                step="1"
-                value={quantityEggs}
-                onChange={(e) => setQuantityEggs(e.target.value)}
-                placeholder="e.g. 12000"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block truncate text-xs font-medium text-slate-600">
+                    {t('traysCountLabel')} *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={traysSold}
+                    onChange={(e) => setTraysSold(e.target.value)}
+                    placeholder="e.g. 400"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block truncate text-xs font-medium text-slate-600">
+                    {t('looseEggsLabel')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={looseSold}
+                    onChange={(e) => setLooseSold(e.target.value)}
+                    placeholder="0–29"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+              {totalSoldEggs > 0 && (
+                <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
+                  = {fmtNum(totalSoldEggs)} {t('eggsWord')}
+                </div>
+              )}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">{t('saleRatePerEgg')} *</label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="0.01"
-                value={ratePerEgg}
-                onChange={(e) => setRatePerEgg(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block truncate text-xs font-medium text-slate-600">
+                    {t('eggRatePerEggCol')} *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={ratePerEgg}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setRatePerEgg(raw);
+                      setRatePerTray(raw === '' ? '' : fmtRateInput(Number(raw) * EGGS_PER_TRAY, 2));
+                    }}
+                    placeholder="5.50"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block truncate text-xs font-medium text-slate-600">
+                    {t('eggRatePerTrayCol')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    inputMode="decimal"
+                    value={ratePerTray}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setRatePerTray(raw);
+                      setRatePerEgg(raw === '' ? '' : fmtRateInput(Number(raw) / EGGS_PER_TRAY, 2));
+                    }}
+                    placeholder="165"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">{t('paymentStatus')}</label>
@@ -252,8 +333,10 @@ export function SalesRegisterTab({
                 <th className="px-4 py-3">{t('date')}</th>
                 <th className="px-4 py-3">{t('shed')}</th>
                 <th className="px-4 py-3">{t('buyerName')}</th>
-                <th className="px-4 py-3 text-right">{t('quantitySold')}</th>
-                <th className="px-4 py-3 text-right">{t('saleRatePerEgg')}</th>
+                <th className="px-4 py-3 text-right">{t('traysColShort')}</th>
+                <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
+                <th className="px-4 py-3 text-right">{t('totalEggsLabel').replace(':', '')}</th>
+                <th className="px-4 py-3 text-right">{t('eggRatePerEggCol')} / {t('trayWord')}</th>
                 <th className="px-4 py-3 text-right">{t('salesValueCalc')}</th>
                 <th className="px-4 py-3">{t('source')}</th>
                 <th className="px-4 py-3">{t('paymentStatus')}</th>
@@ -261,7 +344,9 @@ export function SalesRegisterTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(data?.sales || []).map((row) => (
+              {(data?.sales || []).map((row) => {
+                const sp = splitEggsToTrays(row.quantity_eggs);
+                return (
                 <tr key={`${row.source}-${row.id}`} className="hover:bg-slate-50/70">
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                     {formatShortDate(row.date)}
@@ -270,11 +355,20 @@ export function SalesRegisterTab({
                     {row.shed_code || t('allSheds')}
                   </td>
                   <td className="px-4 py-3 text-slate-700">{row.buyer_name || t('none')}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
+                    {fmtNum(sp.trays)}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
+                    {sp.loose}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
                     {fmtNum(row.quantity_eggs)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                    {fmtRupees(row.rate_per_egg, 2)}
+                    <div>{fmtRupees(row.rate_per_egg, 2)}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {fmtRupees(row.rate_per_egg * EGGS_PER_TRAY, 0)}/{t('trayWord')}
+                    </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
                     {fmtRupees(row.total_amount)}
@@ -319,7 +413,8 @@ export function SalesRegisterTab({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

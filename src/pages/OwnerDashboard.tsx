@@ -42,7 +42,7 @@ import { FeedStockTab } from '../components/owner/FeedStockTab';
 import { SalesRegisterTab } from '../components/owner/SalesRegisterTab';
 import { MedicineRegisterTab } from '../components/owner/MedicineRegisterTab';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { daysAgoLocal, fmtNum, fmtTons, formatShortDate, splitEggsToTrays, todayLocal } from '../utils/format';
+import { fmtNum, fmtTons, formatShortDate, splitEggsToTrays, todayLocal } from '../utils/format';
 import { exportPdfReport } from '../utils/exportPdfReport';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -54,7 +54,7 @@ interface OwnerDashboardProps {
 export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('analytics');
-  const [from, setFrom] = useState(daysAgoLocal(29));
+  const [from, setFrom] = useState(todayLocal());
   const [to, setTo] = useState(todayLocal());
   const [farmFilter, setFarmFilter] = useState('all');
   const [shedFilter, setShedFilter] = useState('all');
