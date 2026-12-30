@@ -117,10 +117,16 @@ export function splitDaysToWeeksDays(totalDays: number): { weeks: number; days: 
   };
 }
 
-export function formatBirdAge(totalDays: number, weekLabel = 'wk', dayLabel = 'days'): string {
+export function formatBirdAge(
+  totalDays: number,
+  weekLabel = 'wk',
+  dayLabel = 'days',
+  daySingular?: string
+): string {
   const { weeks, days } = splitDaysToWeeksDays(totalDays);
   if (days === 0) return `${weeks} ${weekLabel}`;
-  return `${weeks} ${weekLabel} ${days} ${dayLabel}`;
+  const unit = days === 1 ? (daySingular ?? (dayLabel === 'days' ? 'day' : dayLabel)) : dayLabel;
+  return `${weeks} ${weekLabel} ${days} ${unit}`;
 }
 
 export const FEED_TYPES = ['Layer', 'Grower'];

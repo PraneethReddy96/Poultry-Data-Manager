@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Pencil, Archive, Trash2, X, CalendarClock } from 'lucide-react';
+import { Plus, Pencil, Archive, ArchiveRestore, Trash2, X, CalendarClock } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm, Shed } from '../../types';
 import { LogStatusBadge } from '../StatusBadge';
@@ -134,6 +134,15 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
   const handleArchive = async (shed: Shed) => {
     try {
       await api.deleteShed(shed.id, false);
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('logSaveFailed'));
+    }
+  };
+
+  const handleRestore = async (shed: Shed) => {
+    try {
+      await api.updateShed(shed.id, { status: 'active' });
       onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -332,27 +341,34 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {sheds.map((shed) => (
-          <div key={shed.id} className="rounded-xl border border-slate-200 bg-white p-5">
+          <div
+            key={shed.id}
+            className={`flex h-full flex-col rounded-xl border p-5 ${
+              shed.status === 'archived'
+                ? 'border-slate-200 bg-slate-50/70'
+                : 'border-slate-200 bg-white'
+            }`}
+          >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {shed.farm_name ? `${shed.farm_name} · ` : ''}
                   {shed.code} · {tBirdType(shed.bird_type)} {shed.breed ? `(${shed.breed})` : ''}
                 </div>
                 <h3 className="text-base font-semibold text-slate-900">{shed.name}</h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {shed.status === 'active' ? (
                   <LogStatusBadge status={shed.today_log ? 'approved' : 'missing'} />
                 ) : (
-                  <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                  <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600">
                     {shed.status === 'rest' ? t('rest') : t('archived')}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-xs sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-2 items-start gap-3 rounded-lg bg-slate-100/70 p-3 text-xs sm:grid-cols-3">
               <div className="min-w-0">
                 <div className="truncate text-slate-500">{t('liveCapacity')}</div>
                 <div className="mt-0.5 break-words font-semibold tabular-nums text-slate-900">
@@ -364,7 +380,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold tabular-nums text-slate-900">
                   <span>{formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))}</span>
                   {shed.is_culled && (
-                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium leading-none text-rose-700">
                       {t('culledBadge')}
                     </span>
                   )}
@@ -378,16 +394,18 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               </div>
             </div>
 
-            {(shed.overdue_vaccines > 0 || shed.due_today_vaccines > 0) && (
-              <div className="mt-3 text-xs font-medium text-rose-700">
-                {t('overdueDueSummary', {
-                  overdue: shed.overdue_vaccines,
-                  due: shed.due_today_vaccines,
-                })}
-              </div>
-            )}
+            <div className="mt-3 flex-1 space-y-1.5">
+              {(shed.overdue_vaccines > 0 || shed.due_today_vaccines > 0) && (
+                <div className="text-xs font-medium text-rose-700">
+                  {t('overdueDueSummary', {
+                    overdue: shed.overdue_vaccines,
+                    due: shed.due_today_vaccines,
+                  })}
+                </div>
+              )}
 
-            {shed.notes && <p className="mt-2 text-xs text-slate-500">{shed.notes}</p>}
+              {shed.notes && <p className="text-xs text-slate-500">{shed.notes}</p>}
+            </div>
 
             {ageShedId === shed.id && (
               <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
@@ -445,7 +463,16 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               </div>
             )}
 
-            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+              {shed.status === 'archived' && (
+                <button
+                  type="button"
+                  onClick={() => handleRestore(shed)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                >
+                  <ArchiveRestore className="h-3.5 w-3.5" /> Restore
+                </button>
+              )}
               {shed.status === 'active' && (
                 <>
                   <button
@@ -456,14 +483,14 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                       setAgeWeeksVal(String(sp.weeks));
                       setAgeDaysVal(String(sp.days));
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
                   >
                     <CalendarClock className="h-3.5 w-3.5" /> {t('setAge')}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleToggleCull(shed)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
                       shed.is_culled
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                         : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
@@ -476,7 +503,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               <button
                 type="button"
                 onClick={() => openEdit(shed)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Pencil className="h-3.5 w-3.5" /> {t('edit')}
               </button>
@@ -484,7 +511,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                 <button
                   type="button"
                   onClick={() => handleArchive(shed)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
                 >
                   <Archive className="h-3.5 w-3.5" /> {t('archive')}
                 </button>
@@ -492,7 +519,7 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
               <button
                 type="button"
                 onClick={() => handleDeletePermanent(shed)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50"
                 title={t('delete')}
               >
                 <Trash2 className="h-3.5 w-3.5" /> {t('delete')}

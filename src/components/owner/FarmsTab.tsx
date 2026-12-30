@@ -183,7 +183,12 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {farms.map((f) => (
-          <div key={f.id} className="rounded-xl border border-slate-200 bg-white p-5">
+          <div
+            key={f.id}
+            className={`flex h-full flex-col rounded-xl border p-5 ${
+              f.active ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50/70'
+            }`}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
@@ -243,16 +248,32 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
               </div>
             </div>
 
-            {(f.missing_today ?? 0) > 0 && (
-              <div className="mt-2.5 text-xs font-medium text-amber-700">
-                {t('missingTodayAlert', {
-                  count: f.missing_today ?? 0,
-                  word: f.missing_today === 1 ? t('shedSingular') : t('shedPlural'),
-                })}
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+            <div className="mt-auto pt-3">
+              {(f.missing_today ?? 0) > 0 && (
+                <div className="mb-2.5 text-xs font-medium text-amber-700">
+                  {t('missingTodayAlert', {
+                    count: f.missing_today ?? 0,
+                    word: f.missing_today === 1 ? t('shedSingular') : t('shedPlural'),
+                  })}
+                </div>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                {!f.active && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await api.updateFarm(f.id, { active: true });
+                        onRefresh();
+                      } catch (err) {
+                        onError(err instanceof Error ? err.message : t('logSaveFailed'));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                  >
+                    Restore
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => openEdit(f)}
@@ -282,6 +303,7 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
               >
                 {t('openFarm')} <ArrowRight className="h-3.5 w-3.5" />
               </button>
+              </div>
             </div>
           </div>
         ))}
