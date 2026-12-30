@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Pencil, Archive, X, CalendarClock } from 'lucide-react';
+import { Plus, Pencil, Archive, Trash2, X, CalendarClock } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm, Shed } from '../../types';
 import { LogStatusBadge } from '../StatusBadge';
@@ -133,7 +133,23 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
 
   const handleArchive = async (shed: Shed) => {
     try {
-      await api.deleteShed(shed.id);
+      await api.deleteShed(shed.id, false);
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('logSaveFailed'));
+    }
+  };
+
+  const handleDeletePermanent = async (shed: Shed) => {
+    if (
+      !window.confirm(
+        `Permanently delete shed "${shed.name} (${shed.code})" and ALL of its daily logs, photos, vaccines, and medicines? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.deleteShed(shed.id, true);
       onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -468,11 +484,19 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
                 <button
                   type="button"
                   onClick={() => handleArchive(shed)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
                 >
                   <Archive className="h-3.5 w-3.5" /> {t('archive')}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => handleDeletePermanent(shed)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50"
+                title={t('delete')}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> {t('delete')}
+              </button>
             </div>
           </div>
         ))}

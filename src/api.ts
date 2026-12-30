@@ -21,6 +21,7 @@ import type {
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     credentials: 'include',
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
       ...(options.headers || {}),
@@ -65,6 +66,8 @@ export const api = {
     request<{ farm: Farm }>('/api/farms', { method: 'POST', body: JSON.stringify(payload) }),
   updateFarm: (id: number, payload: { name?: string; code?: string; location?: string; notes?: string; active?: boolean }) =>
     request<{ farm: Farm }>(`/api/farms/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteFarm: (id: number) =>
+    request<{ deleted: boolean }>(`/api/farms/${id}`, { method: 'DELETE' }),
 
   // Sheds
   getSheds: (includeArchived = false, farmId?: string) => {
@@ -76,10 +79,11 @@ export const api = {
     request<{ shed: Shed }>('/api/sheds', { method: 'POST', body: JSON.stringify(payload) }),
   updateShed: (id: number, payload: Record<string, unknown>) =>
     request<{ shed: Shed }>(`/api/sheds/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  deleteShed: (id: number) =>
-    request<{ deleted?: boolean; archived?: boolean; message?: string }>(`/api/sheds/${id}`, {
-      method: 'DELETE',
-    }),
+  deleteShed: (id: number, force = false) =>
+    request<{ deleted?: boolean; archived?: boolean; message?: string }>(
+      `/api/sheds/${id}${force ? '?force=true' : ''}`,
+      { method: 'DELETE' }
+    ),
   setShedAge: (id: number, age_days: number, clear_cull = true) =>
     request<{ shed: Shed }>(`/api/sheds/${id}/set-age`, {
       method: 'POST',
@@ -111,6 +115,8 @@ export const api = {
     request<{ log: DailyLog }>('/api/logs', { method: 'POST', body: JSON.stringify(payload) }),
   updateLog: (id: number, payload: Record<string, unknown>) =>
     request<{ log: DailyLog }>(`/api/logs/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteLog: (id: number) =>
+    request<{ deleted: boolean }>(`/api/logs/${id}`, { method: 'DELETE' }),
   reviewLog: (id: number, status: 'approved' | 'flagged' | 'pending', review_note = '') =>
     request<{ log: DailyLog }>(`/api/logs/${id}/review`, {
       method: 'POST',
@@ -252,6 +258,9 @@ export const api = {
     request<{ id: number }>('/api/medicines', { method: 'POST', body: JSON.stringify(payload) }),
   deleteMedicine: (id: number) =>
     request<{ deleted: boolean }>(`/api/medicines/${id}`, { method: 'DELETE' }),
+
+  deleteUser: (id: number) =>
+    request<{ deleted: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
 
   // Photos
   uploadPhoto: (payload: {

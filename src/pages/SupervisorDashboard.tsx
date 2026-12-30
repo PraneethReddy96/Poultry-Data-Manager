@@ -52,6 +52,12 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
     loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    const onFocus = () => loadAll();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadAll]);
+
   const missingCount = sheds.filter((s) => s.status === 'active' && !s.today_log).length;
 
   const navItems: NavItem[] = [
@@ -103,6 +109,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
         if (id !== 'entry') {
           setEditingLog(null);
         }
+        loadAll();
       }}
       onLogout={onLogout}
     >
@@ -162,6 +169,7 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
             <SupervisorEntryForm
               sheds={sheds}
               feedCatalog={feedCatalog}
+              existingLogs={logs}
               initialShedId={selectedShedId}
               editingLog={editingLog}
               onSaved={() => {
@@ -169,6 +177,10 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
                 loadAll();
               }}
               onShedUpdated={loadAll}
+              onEditExisting={(log) => {
+                setSelectedShedId(log.shed_id);
+                setEditingLog(log);
+              }}
               onCancel={editingLog ? () => setEditingLog(null) : undefined}
             />
           </div>

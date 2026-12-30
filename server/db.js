@@ -6,11 +6,25 @@ import { hashPassword } from './auth.js';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 const DB_PATH = path.join(DATA_DIR, 'poultry.db');
 
+const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+
+const dateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: APP_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function toLocalDateStr(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const parts = dateFormatter.formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const d = parts.find((p) => p.type === 'day')?.value;
+  if (y && m && d) return `${y}-${m}-${d}`;
+  const fy = date.getFullYear();
+  const fm = String(date.getMonth() + 1).padStart(2, '0');
+  const fd = String(date.getDate()).padStart(2, '0');
+  return `${fy}-${fm}-${fd}`;
 }
 
 export function addDays(dateStr, days) {
@@ -452,9 +466,9 @@ function seedExtrasIfEmpty(db) {
       INSERT INTO feed_stock_txns (txn_date, shed_id, txn_type, feed_type, quantity_kg, cost_per_kg, supplier, notes, created_by)
       VALUES (?, NULL, 'in', ?, ?, ?, ?, ?, ?)
     `);
-    insertTxn.run(addDays(today, -32), 'Layer', Math.round(basePurchase * 0.55), 31.5, 'Godrej Agrovet', 'Opening monthly stock', owner.id);
-    insertTxn.run(addDays(today, -15), 'Layer', Math.round(basePurchase * 0.3), 32.0, 'Suguna Feeds', 'Mid-month refill (bulk bags)', owner.id);
-    insertTxn.run(addDays(today, -4), 'Layer', Math.round(basePurchase * 0.15), 32.2, 'Godrej Agrovet', 'Weekly top-up', owner.id);
+    insertTxn.run(addDays(today, -32), 'Maize', Math.round(basePurchase * 0.55), 31.5, 'Godrej Agrovet', 'Opening monthly stock', owner.id);
+    insertTxn.run(addDays(today, -15), 'Maize', Math.round(basePurchase * 0.3), 32.0, 'Suguna Feeds', 'Mid-month refill', owner.id);
+    insertTxn.run(addDays(today, -4), 'Maize', Math.round(basePurchase * 0.15), 32.2, 'Godrej Agrovet', 'Weekly top-up', owner.id);
   }
 
   const medCount = db.prepare('SELECT COUNT(*) AS cnt FROM medicine_logs').get().cnt;
@@ -776,7 +790,7 @@ function seedIfEmpty(db) {
           logDate,
           s.workerId,
           feedKg,
-          'Layer',
+          'Maize',
           eggsGood,
           eggsBroken,
           mortality,
@@ -849,9 +863,9 @@ function seedFeedCatalog(db) {
 
 // Safely migrates existing DBs to the client's 2-group feed catalog & exact item order without breaking historical FKs
 function syncClientFeedCatalog(db) {
-  // Always ensure legacy 'Feed Type' (Grower / Layer) category is archived
-  db.exec("UPDATE feed_items SET active = 0 WHERE category_id IN (SELECT id FROM feed_categories WHERE name = 'Feed Type');");
-  db.exec("UPDATE feed_categories SET active = 0 WHERE name = 'Feed Type';");
+  // Always ensure legacy 'Feed Type' (Grower / Layer) and fallback 'Other' categories are archived
+  db.exec("UPDATE feed_items SET active = 0 WHERE category_id IN (SELECT id FROM feed_categories WHERE name IN ('Feed Type', 'Other'));");
+  db.exec("UPDATE feed_categories SET active = 0 WHERE name IN ('Feed Type', 'Other');");
 
   const maizeOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'Maize' AND active = 1").get()?.sort_order;
   const sdFireOrder = db.prepare("SELECT sort_order FROM feed_items WHERE name = 'SD Fire' AND active = 1").get()?.sort_order;

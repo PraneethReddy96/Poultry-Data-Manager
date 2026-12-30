@@ -49,20 +49,24 @@ function getItemIdSet(items: { id: number }[]): Set<number> {
 interface SupervisorEntryFormProps {
   sheds: Shed[];
   feedCatalog: FeedCategory[];
+  existingLogs?: DailyLog[];
   initialShedId?: number;
   editingLog?: DailyLog | null;
   onSaved: () => void;
   onShedUpdated: () => void;
+  onEditExisting?: (log: DailyLog) => void;
   onCancel?: () => void;
 }
 
 export function SupervisorEntryForm({
   sheds,
   feedCatalog,
+  existingLogs = [],
   initialShedId,
   editingLog,
   onSaved,
   onShedUpdated,
+  onEditExisting,
   onCancel,
 }: SupervisorEntryFormProps) {
   const { t, tFeedType } = useI18n();
@@ -333,6 +337,11 @@ export function SupervisorEntryForm({
       }
       onSaved();
     } catch (err) {
+      const apiErr = err as Error & { status?: number; payload?: { existingLogId?: number } };
+      if (apiErr.status === 409) {
+        // Sync live sheds/logs immediately so badges reflect server truth
+        onShedUpdated();
+      }
       setError(err instanceof Error ? err.message : t('logSaveFailed'));
     } finally {
       setSubmitting(false);
@@ -347,12 +356,48 @@ export function SupervisorEntryForm({
     );
   }
 
+  const existingForSelection = !editingLog
+    ? existingLogs.find((l) => l.shed_id === shedId && l.log_date === logDate) || null
+    : null;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      {existingForSelection && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          <span>
+            Log already saved for <strong>{existingForSelection.shed_code}</strong> on{' '}
+            <strong>{formatShortDate(existingForSelection.log_date)}</strong>.
+          </span>
+          {onEditExisting && (
+            <button
+              type="button"
+              onClick={() => onEditExisting(existingForSelection)}
+              className="rounded-md bg-amber-700 px-3 py-1 text-xs font-medium text-white hover:bg-amber-800"
+            >
+              {t('edit')}
+            </button>
+          )}
+        </div>
+      )}
+
       {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+          <span className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </span>
+          {existingForSelection && onEditExisting && (
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                onEditExisting(existingForSelection);
+              }}
+              className="rounded-md bg-rose-700 px-3 py-1 text-xs font-medium text-white hover:bg-rose-800"
+            >
+              {t('edit')}
+            </button>
+          )}
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Pencil, X, KeyRound, Copy, Check, MessageCircle } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, KeyRound, Copy, Check, MessageCircle } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm, Shed, User, UserRole } from '../../types';
 import { useI18n } from '../../i18n/I18nContext';
@@ -385,6 +385,24 @@ export function UsersTab({ users, farms, currentUserId, onRefresh, onError }: Us
                       >
                         <Pencil className="h-3.5 w-3.5" /> {t('edit')}
                       </button>
+                      {u.id !== currentUserId && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`Permanently delete user "${u.name}"?`)) return;
+                            try {
+                              await api.deleteUser(u.id);
+                              onRefresh();
+                            } catch (err) {
+                              onError(err instanceof Error ? err.message : t('logSaveFailed'));
+                            }
+                          }}
+                          title={t('delete')}
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

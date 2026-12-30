@@ -27,6 +27,10 @@ const app = express();
 app.set('trust proxy', 1);
 
 app.use(express.json({ limit: '10mb' }));
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  next();
+});
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
@@ -511,6 +515,36 @@ app.put('/api/farms/:id', requireAuth, requireRole('owner'), (req, res) => {
   res.json({ farm: { ...updated, active: Boolean(updated.active) } });
 });
 
+app.delete('/api/farms/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const farmId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM farms WHERE id = ?').get(farmId);
+  if (!existing) return res.status(404).json({ error: 'Farm not found.' });
+
+  const farmCount = db.prepare('SELECT COUNT(*) AS cnt FROM farms').get().cnt;
+  if (farmCount <= 1) {
+    return res.status(400).json({ error: 'Cannot delete the only remaining farm.' });
+  }
+  const shedCount = db.prepare('SELECT COUNT(*) AS cnt FROM sheds WHERE farm_id = ?').get(farmId).cnt;
+  if (shedCount > 0) {
+    return res.status(409).json({
+      error: `This farm still has ${shedCount} shed(s). Delete those sheds first before deleting the farm.`,
+    });
+  }
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE users SET farm_id = NULL WHERE farm_id = ?').run(farmId);
+    db.prepare('DELETE FROM feed_stock_txns WHERE farm_id = ?').run(farmId);
+    db.prepare('DELETE FROM egg_sales WHERE farm_id = ?').run(farmId);
+    db.prepare('DELETE FROM farms WHERE id = ?').run(farmId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.json({ deleted: true });
+});
+
 // ================= SHEDS =================
 app.get('/api/sheds', requireAuth, (req, res) => {
   const today = toLocalDateStr();
@@ -621,15 +655,50 @@ app.put('/api/sheds/:id', requireAuth, requireRole('owner'), (req, res) => {
 
 app.delete('/api/sheds/:id', requireAuth, requireRole('owner'), (req, res) => {
   const shedId = Number(req.params.id);
+  const force = req.query.force === 'true';
   const existing = db.prepare('SELECT * FROM sheds WHERE id = ?').get(shedId);
   if (!existing) return res.status(404).json({ error: 'Shed not found.' });
 
   const logCount = db.prepare('SELECT COUNT(*) AS cnt FROM daily_logs WHERE shed_id = ?').get(shedId).cnt;
-  if (logCount > 0) {
+  if (logCount > 0 && !force) {
     db.prepare("UPDATE sheds SET status = 'archived' WHERE id = ?").run(shedId);
     return res.json({ archived: true, message: 'Shed has historical logs, so it was archived instead of deleted.' });
   }
-  db.prepare('DELETE FROM sheds WHERE id = ?').run(shedId);
+
+  const photoRows = db
+    .prepare(
+      `SELECT id, file_name FROM photos
+       WHERE entity_type = 'daily_log' AND entity_id IN (SELECT id FROM daily_logs WHERE shed_id = ?)`
+    )
+    .all(shedId);
+
+  db.exec('BEGIN');
+  try {
+    for (const p of photoRows) {
+      db.prepare('DELETE FROM photos WHERE id = ?').run(p.id);
+    }
+    db.prepare('DELETE FROM daily_log_feeds WHERE log_id IN (SELECT id FROM daily_logs WHERE shed_id = ?)').run(shedId);
+    db.prepare('UPDATE vaccine_schedules SET daily_log_id = NULL WHERE shed_id = ?').run(shedId);
+    db.prepare('DELETE FROM daily_logs WHERE shed_id = ?').run(shedId);
+    db.prepare('DELETE FROM vaccine_schedules WHERE shed_id = ?').run(shedId);
+    db.prepare('DELETE FROM medicine_logs WHERE shed_id = ?').run(shedId);
+    db.prepare('DELETE FROM shed_assignments WHERE shed_id = ?').run(shedId);
+    db.prepare('UPDATE egg_sales SET shed_id = NULL WHERE shed_id = ?').run(shedId);
+    db.prepare('UPDATE feed_stock_txns SET shed_id = NULL WHERE shed_id = ?').run(shedId);
+    db.prepare('DELETE FROM sheds WHERE id = ?').run(shedId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  for (const p of photoRows) {
+    if (p.file_name) {
+      try {
+        fs.unlinkSync(path.join(UPLOADS_DIR, p.file_name));
+      } catch {}
+    }
+  }
   res.json({ deleted: true });
 });
 
@@ -1220,6 +1289,37 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
     .get(logId);
 
   res.json({ log: attachFeeds([updated])[0] });
+});
+
+app.delete('/api/logs/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const logId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM daily_logs WHERE id = ?').get(logId);
+  if (!existing) return res.status(404).json({ error: 'Log not found.' });
+
+  const photoRows = db
+    .prepare("SELECT id, file_name FROM photos WHERE entity_type = 'daily_log' AND entity_id = ?")
+    .all(logId);
+
+  db.exec('BEGIN');
+  try {
+    db.prepare("DELETE FROM photos WHERE entity_type = 'daily_log' AND entity_id = ?").run(logId);
+    db.prepare('UPDATE vaccine_schedules SET daily_log_id = NULL WHERE daily_log_id = ?').run(logId);
+    db.prepare('DELETE FROM daily_log_feeds WHERE log_id = ?').run(logId);
+    db.prepare('DELETE FROM daily_logs WHERE id = ?').run(logId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  for (const p of photoRows) {
+    if (p.file_name) {
+      try {
+        fs.unlinkSync(path.join(UPLOADS_DIR, p.file_name));
+      } catch {}
+    }
+  }
+  res.json({ deleted: true });
 });
 
 app.post('/api/logs/:id/review', requireAuth, requireRole('supervisor', 'owner'), (req, res) => {
@@ -2952,6 +3052,35 @@ app.put('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
     },
     ...(newPassword ? { temporaryPassword: newPassword } : {}),
   });
+});
+
+app.delete('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const userId = Number(req.params.id);
+  if (userId === req.user.id) {
+    return res.status(400).json({ error: 'You cannot delete your own logged-in account.' });
+  }
+  const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!existing) return res.status(404).json({ error: 'User not found.' });
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM shed_assignments WHERE user_id = ?').run(userId);
+    db.prepare('UPDATE users SET supervisor_id = NULL WHERE supervisor_id = ?').run(userId);
+    db.prepare('UPDATE daily_logs SET submitted_by = NULL WHERE submitted_by = ?').run(userId);
+    db.prepare('UPDATE daily_logs SET reviewed_by = NULL WHERE reviewed_by = ?').run(userId);
+    db.prepare('UPDATE vaccine_schedules SET completed_by = NULL WHERE completed_by = ?').run(userId);
+    db.prepare('UPDATE feed_stock_txns SET created_by = NULL WHERE created_by = ?').run(userId);
+    db.prepare('UPDATE egg_sales SET recorded_by = NULL WHERE recorded_by = ?').run(userId);
+    db.prepare('UPDATE medicine_logs SET recorded_by = NULL WHERE recorded_by = ?').run(userId);
+    db.prepare('UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = ?').run(userId);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.json({ deleted: true });
 });
 
 // ================= STATIC BUILD =================

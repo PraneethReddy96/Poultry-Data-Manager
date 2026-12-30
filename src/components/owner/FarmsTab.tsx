@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Pencil, X, Building2, ArrowRight, MapPin } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Building2, ArrowRight, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import type { Farm } from '../../types';
 import { fmtNum, formatTraysAndEggs } from '../../utils/format';
@@ -60,6 +60,16 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
       onError(err instanceof Error ? err.message : t('logSaveFailed'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async (f: Farm) => {
+    if (!window.confirm(`Delete farm "${f.name} (${f.code})"?`)) return;
+    try {
+      await api.deleteFarm(f.id);
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('logSaveFailed'));
     }
   };
 
@@ -249,6 +259,14 @@ export function FarmsTab({ farms, onOpenFarm, onManageSheds, onRefresh, onError 
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDelete(f)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:border-rose-200 hover:bg-rose-50"
+                title={t('delete')}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"

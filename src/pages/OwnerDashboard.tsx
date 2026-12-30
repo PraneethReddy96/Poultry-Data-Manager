@@ -8,6 +8,7 @@ import {
   Download,
   FileDown,
   AlertCircle,
+  Trash2,
   Egg,
   Package,
   IndianRupee,
@@ -123,6 +124,12 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
     loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    const onFocus = () => loadAll();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadAll]);
+
   const activeSheds = sheds.filter((s) => s.status !== 'archived');
   const activeFarms = farms.filter((f) => f.active);
   const overdueVaccines = vaccines.filter((v) => v.computed_status === 'overdue').length;
@@ -186,7 +193,10 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       subtitle={titles[activeTab]?.s}
       navItems={navItems}
       activeTab={activeTab}
-      onTabChange={setActiveTab}
+      onTabChange={(id) => {
+        setActiveTab(id);
+        loadAll();
+      }}
       onLogout={onLogout}
     >
       {error && (
@@ -402,12 +412,13 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                     <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
                     <th className="px-4 py-3">{t('vaccine')}</th>
                     <th className="px-4 py-3">{t('photosLabel')}</th>
+                    <th className="px-4 py-3 text-right">{t('action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {logs.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                         {t('noLogsFound')}
                       </td>
                     </tr>
@@ -454,6 +465,30 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                                 }
                               }}
                             />
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    `Delete log for ${log.shed_code} on ${formatShortDate(log.log_date)}?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                try {
+                                  await api.deleteLog(log.id);
+                                  loadAll();
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : t('logSaveFailed'));
+                                }
+                              }}
+                              title={t('delete')}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </td>
                         </tr>
                       );
