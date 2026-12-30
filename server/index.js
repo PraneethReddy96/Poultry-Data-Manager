@@ -1871,9 +1871,42 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'supervisor'), (req,
 });
 
 // ================= DAILY RATES & PROFIT ENGINE (OWNER) =================
+function getLatestRatesSummary() {
+  const lastDaily = db
+    .prepare('SELECT egg_rate_per_tray, feed_rate_per_kg FROM daily_rates ORDER BY rate_date DESC LIMIT 1')
+    .get();
+  const activeItems = db
+    .prepare(
+      `SELECT i.id, i.name, c.name AS category_name
+       FROM feed_items i
+       JOIN feed_categories c ON c.id = i.category_id
+       WHERE i.active = 1 AND c.active = 1
+       ORDER BY c.sort_order ASC, i.sort_order ASC, i.id ASC`
+    )
+    .all();
+  const rateStmt = db.prepare(
+    'SELECT rate_per_kg, rate_date FROM feed_item_rates WHERE feed_item_id = ? ORDER BY rate_date DESC LIMIT 1'
+  );
+  const ingredientRates = activeItems.map((it) => {
+    const latest = rateStmt.get(it.id);
+    return {
+      feed_item_id: it.id,
+      item_name: it.name,
+      category_name: it.category_name,
+      rate_per_kg: latest ? Number(latest.rate_per_kg) : 0,
+      rate_date: latest ? latest.rate_date : null,
+    };
+  });
+  return {
+    latestEggRate: Number(lastDaily?.egg_rate_per_tray ?? 0),
+    latestFeedRate: Number(lastDaily?.feed_rate_per_kg ?? 0),
+    ingredientRates,
+  };
+}
+
 function buildDailyProfitData({ targetShedIds, from, to }) {
   if (!targetShedIds || targetShedIds.length === 0) {
-    return { dailyRows: [], latestEggRate: 0, latestFeedRate: 0, ingredientRates: [] };
+    return { dailyRows: [], ...getLatestRatesSummary() };
   }
   const ph = targetShedIds.map(() => '?').join(',');
   const logs = db

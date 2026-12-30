@@ -281,15 +281,39 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_feed_item_rates_lookup ON feed_item_rates(feed_item_id, rate_date);
   `);
 
+const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA === 'true';
+
   migrateSchema(db);
-  seedIfEmpty(db);
-  ensureHierarchySeeded(db);
-  seedExtrasIfEmpty(db);
+  if (SEED_DEMO_DATA) {
+    seedIfEmpty(db);
+    ensureHierarchySeeded(db);
+    seedExtrasIfEmpty(db);
+  } else {
+    ensureProductionOwner(db);
+    ensureHierarchySeeded(db);
+  }
   seedFeedCatalog(db);
   backfillFeedItems(db);
   syncClientFeedCatalog(db);
-  seedRatesIfEmpty(db);
+  if (SEED_DEMO_DATA) {
+    seedRatesIfEmpty(db);
+  }
   return db;
+}
+
+function ensureProductionOwner(db) {
+  const ownerCount = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'owner'").get().cnt;
+  if (ownerCount > 0) return;
+
+  const name = String(process.env.OWNER_NAME || 'Farm Owner').trim();
+  const email = String(process.env.OWNER_EMAIL || 'owner@farm.local').trim().toLowerCase();
+  const password = String(process.env.OWNER_PASSWORD || 'owner123');
+  const phone = String(process.env.OWNER_PHONE || '').trim();
+
+  db.prepare(
+    `INSERT INTO users (name, email, password_hash, role, phone, active, must_change_password)
+     VALUES (?, ?, ?, 'owner', ?, 1, 0)`
+  ).run(name, email, hashPassword(password), phone);
 }
 
 function migrateSchema(db) {
