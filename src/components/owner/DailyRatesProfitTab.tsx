@@ -114,6 +114,7 @@ export function DailyRatesProfitTab({
   );
 
   const totalSplit = splitEggsToTrays(totals.goodEggs);
+  const totalCollected = totals.goodEggs + totals.brokenEggs;
 
   const handleSaveRow = async (date: string) => {
     const d = drafts[date];
@@ -255,7 +256,7 @@ export function DailyRatesProfitTab({
       </div>
 
       {/* Egg Summary Row (Separate cards) */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
           <div className="truncate text-xs font-medium text-slate-500">{t('traysColShort')}</div>
           <KpiValue exact={fmtNum(totalSplit.trays)} compact={fmtCompactNum(totalSplit.trays)} />
@@ -272,7 +273,15 @@ export function DailyRatesProfitTab({
             className="text-rose-800"
           />
         </div>
-        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-semibold text-slate-700">Total Eggs Collected</div>
+          <KpiValue
+            exact={fmtNum(totalCollected)}
+            compact={fmtCompactNum(totalCollected)}
+            className="text-slate-900"
+          />
+        </div>
+        <div className="col-span-2 min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4 lg:col-span-1">
           <div className="truncate text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
           <KpiValue
             exact={fmtNum(totals.goodEggs)}
@@ -624,6 +633,11 @@ export function DailyRatesProfitTab({
                         {r.cost_source === 'ingredients' && d.feedRate === '' && (
                           <div className="text-[10px] text-slate-400">
                             {t('autoFromIngredients')}
+                          </div>
+                        )}
+                        {r.cost_source === 'batch' && d.feedRate === '' && (
+                          <div className="text-[10px] text-emerald-700">
+                            Auto from mixed batch
                           </div>
                         )}
                       </td>

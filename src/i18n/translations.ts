@@ -106,8 +106,11 @@ const en = {
   },
   birdTypes: {
     Layer: 'Layer',
+    'Chick / Grower': 'Chick / Grower',
+    Chick: 'Chick / Grower',
+    Grower: 'Chick / Grower',
     Broiler: 'Broiler',
-    Pullet: 'Pullet',
+    Pullet: 'Chick / Grower',
     Breeder: 'Breeder',
   },
 
@@ -717,8 +720,11 @@ const te: TranslationDict = {
   },
   birdTypes: {
     Layer: 'లేయర్ (గుడ్ల కోళ్లు)',
+    'Chick / Grower': 'చిక్ / గ్రోవర్ (పెరిగే కోళ్లు)',
+    Chick: 'చిక్ / గ్రోవర్ (పెరిగే కోళ్లు)',
+    Grower: 'చిక్ / గ్రోవర్ (పెరిగే కోళ్లు)',
     Broiler: 'బ్రాయిలర్ (మాంసం కోళ్లు)',
-    Pullet: 'పుల్లెట్ (పెరిగే కోళ్లు)',
+    Pullet: 'చిక్ / గ్రోవర్ (పెరిగే కోళ్లు)',
     Breeder: 'బ్రీడర్',
   },
 
@@ -1326,8 +1332,11 @@ const hi: TranslationDict = {
   },
   birdTypes: {
     Layer: 'लेयर (अंडे वाली)',
+    'Chick / Grower': 'चिक / ग्रोअर (बढ़ती मुर्गी)',
+    Chick: 'चिक / ग्रोअर (बढ़ती मुर्गी)',
+    Grower: 'चिक / ग्रोअर (बढ़ती मुर्गी)',
     Broiler: 'ब्रॉयलर (मीट वाली)',
-    Pullet: 'पुलेट (छोटी मुर्गी)',
+    Pullet: 'चिक / ग्रोअर (बढ़ती मुर्गी)',
     Breeder: 'ब्रीडर',
   },
 

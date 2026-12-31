@@ -243,9 +243,13 @@ export function initDatabase() {
       payment_status TEXT NOT NULL DEFAULT 'paid' CHECK (payment_status IN ('paid', 'pending')),
       notes TEXT DEFAULT '',
       recorded_by INTEGER,
+      edited_at TEXT,
+      edited_by INTEGER,
+      edit_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (shed_id) REFERENCES sheds(id) ON DELETE SET NULL,
-      FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
+      FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (edited_by) REFERENCES users(id) ON DELETE SET NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_daily_logs_date ON daily_logs(log_date);
@@ -279,6 +283,33 @@ export function initDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_feed_item_rates_lookup ON feed_item_rates(feed_item_id, rate_date);
+
+    CREATE TABLE IF NOT EXISTS feed_batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      farm_id INTEGER,
+      batch_date TEXT NOT NULL,
+      batch_name TEXT NOT NULL DEFAULT 'Mixed Feed',
+      total_kg REAL NOT NULL DEFAULT 0,
+      total_cost REAL NOT NULL DEFAULT 0,
+      cost_per_kg REAL NOT NULL DEFAULT 0,
+      notes TEXT DEFAULT '',
+      created_by INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (farm_id) REFERENCES farms(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS feed_batch_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id INTEGER NOT NULL,
+      feed_item_id INTEGER NOT NULL,
+      quantity_kg REAL NOT NULL DEFAULT 0,
+      rate_per_kg REAL NOT NULL DEFAULT 0,
+      FOREIGN KEY (batch_id) REFERENCES feed_batches(id) ON DELETE CASCADE,
+      FOREIGN KEY (feed_item_id) REFERENCES feed_items(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_feed_batches_farm_date ON feed_batches(farm_id, batch_date DESC);
   `);
 
 const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA === 'true';
@@ -437,6 +468,18 @@ function migrateSchema(db) {
   const feedItemCols = new Set(db.prepare('PRAGMA table_info(feed_items)').all().map((c) => c.name));
   if (!feedItemCols.has('sort_order')) {
     db.exec('ALTER TABLE feed_items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  // Add edit tracking columns to egg_sales
+  const saleCols = new Set(db.prepare('PRAGMA table_info(egg_sales)').all().map((c) => c.name));
+  if (!saleCols.has('edited_at')) {
+    db.exec('ALTER TABLE egg_sales ADD COLUMN edited_at TEXT;');
+  }
+  if (!saleCols.has('edited_by')) {
+    db.exec('ALTER TABLE egg_sales ADD COLUMN edited_by INTEGER;');
+  }
+  if (!saleCols.has('edit_count')) {
+    db.exec('ALTER TABLE egg_sales ADD COLUMN edit_count INTEGER NOT NULL DEFAULT 0;');
   }
 
   // Rename legacy default seeded sheds to Shed 1..4 without touching custom shed names

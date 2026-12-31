@@ -1,25 +1,29 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Trash2, X, FolderCog, Camera } from 'lucide-react';
+import { Plus, Trash2, X, FolderCog, Camera, Layers } from 'lucide-react';
 import { api } from '../../api';
-import type { FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
-import { fmtCompactNum, fmtCompactRupees, fmtRupees, fmtTons, formatShortDate, kgToTons } from '../../utils/format';
+import type { FeedBatchesResponse, FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
+import { KG_PER_TON, fmtCompactNum, fmtCompactRupees, fmtRupees, fmtTons, formatShortDate, kgToTons } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoUploadField } from '../PhotoUploadField';
 import { PhotoBadgeButton } from '../PhotoViewer';
 import { FeedLoadForm } from '../FeedLoadForm';
+import { FeedBatchForm } from '../FeedBatchForm';
 import { KpiValue } from '../KpiValue';
 
 interface FeedStockTabProps {
   data: FeedStockResponse | null;
+  batches?: FeedBatchesResponse | null;
   feedCatalog: FeedCategory[];
+  farmId?: number;
   canDelete: boolean;
   onRefresh: () => void;
   onError: (msg: string) => void;
 }
 
-export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError }: FeedStockTabProps) {
+export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, onRefresh, onError }: FeedStockTabProps) {
   const { t, tFeedType } = useI18n();
   const [showForm, setShowForm] = useState(false);
+  const [showBatchForm, setShowBatchForm] = useState(false);
   const [showCatalog, setShowCatalog] = useState(false);
 
   // Attach photos modal for existing feed delivery
@@ -34,10 +38,23 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
   const [itemSavingCatId, setItemSavingCatId] = useState<number | null>(null);
 
   const s = data?.summary;
+  const ms = batches?.summary ?? data?.mixedSummary;
 
   const handleDelete = async (id: number) => {
     try {
       await api.deleteFeedStock(id);
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('logSaveFailed'));
+    }
+  };
+
+  const handleDeleteBatch = async (id: number, name: string) => {
+    if (!window.confirm(`Delete mixed batch "${name}"? Raw ingredient stock will be restored.`)) {
+      return;
+    }
+    try {
+      await api.deleteFeedBatch(id);
       onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -137,7 +154,25 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
 
         <button
           type="button"
-          onClick={() => setShowForm(true)}
+          onClick={() => {
+            setShowBatchForm((v) => !v);
+            setShowForm(false);
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
+            showBatchForm
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+              : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+          }`}
+        >
+          <Layers className="h-4 w-4 shrink-0" /> Mix Feed Batch
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowForm(true);
+            setShowBatchForm(false);
+          }}
           className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
         >
           <Plus className="h-4 w-4 shrink-0" /> {t('addFeedStock')}
@@ -145,15 +180,29 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 sm:p-4">
-          <div className="truncate text-xs font-medium text-emerald-800">{t('feedStockBalance')}</div>
+          <div className="truncate text-xs font-medium text-emerald-800">Ready Mixed Feed</div>
+          <KpiValue
+            exact={fmtTons(ms?.ready_balance_kg ?? 0)}
+            compact={fmtCompactNum(kgToTons(ms?.ready_balance_kg ?? 0))}
+            unit={t('tons')}
+            className="text-emerald-900"
+            unitClassName="text-emerald-700"
+          />
+          <div className="mt-0.5 truncate text-[11px] font-medium text-emerald-700/90 tabular-nums">
+            {ms && ms.latest_cost_per_kg > 0
+              ? `Auto cost: ${fmtRupees(ms.latest_cost_per_kg * KG_PER_TON, 0)}/ton`
+              : 'Mix a batch to track'}
+          </div>
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+          <div className="truncate text-xs font-medium text-slate-500">{t('feedStockBalance')}</div>
           <KpiValue
             exact={fmtTons(s?.balance_kg ?? 0)}
             compact={fmtCompactNum(kgToTons(s?.balance_kg ?? 0))}
             unit={t('tons')}
-            className="text-emerald-900"
-            unitClassName="text-emerald-700"
           />
         </div>
 
@@ -301,6 +350,7 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
           <FeedLoadForm
             feedCatalog={feedCatalog}
             isManager
+            farmId={farmId}
             onSaved={() => {
               setShowForm(false);
               onRefresh();
@@ -309,6 +359,107 @@ export function FeedStockTab({ data, feedCatalog, canDelete, onRefresh, onError 
           />
         </div>
       )}
+
+      {showBatchForm && (
+        <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">Mix Feed Batch</h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Combine raw ingredients once into Ready Mixed Feed. Cost per ton is calculated automatically from ingredient rates.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBatchForm(false)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <FeedBatchForm
+            feedCatalog={feedCatalog}
+            farmId={farmId}
+            onSaved={() => {
+              setShowBatchForm(false);
+              onRefresh();
+            }}
+            onCancel={() => setShowBatchForm(false)}
+          />
+        </div>
+      )}
+
+      {/* Recent Mixed Batches */}
+      <div className="rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+          <h3 className="text-sm font-semibold text-slate-900">Recent Mixed Batches</h3>
+          {ms && (
+            <span className="text-xs text-slate-500 tabular-nums">
+              Mixed: <strong className="text-slate-800">{fmtTons(ms.total_mixed_kg)} {t('tons')}</strong> · Fed:{' '}
+              <strong className="text-slate-800">{fmtTons(ms.total_fed_kg)} {t('tons')}</strong>
+            </span>
+          )}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">{t('date')}</th>
+                <th className="px-4 py-3">Batch Name</th>
+                <th className="px-4 py-3 text-right">Total ({t('tons')})</th>
+                <th className="px-4 py-3 text-right">Cost (₹/ton)</th>
+                <th className="px-4 py-3">Ingredients</th>
+                <th className="px-4 py-3">{t('notes')}</th>
+                {canDelete && <th className="px-4 py-3 text-right">{t('action')}</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(batches?.batches || []).length === 0 ? (
+                <tr>
+                  <td colSpan={canDelete ? 7 : 6} className="px-4 py-6 text-center text-slate-500">
+                    No mixed feed batches yet. Click &ldquo;Mix Feed Batch&rdquo; above to record a bulk mix.
+                  </td>
+                </tr>
+              ) : (
+                (batches?.batches || []).map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                      {formatShortDate(b.batch_date)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800">
+                      {b.batch_name}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-emerald-700">
+                      +{fmtTons(b.total_kg)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
+                      {b.cost_per_kg > 0 ? fmtRupees(b.cost_per_kg * KG_PER_TON, 0) : t('none')}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {(b.items || [])
+                        .map((it) => `${tFeedType(it.item_name)}: ${fmtTons(it.quantity_kg)} ${t('tonsShort')}`)
+                        .join(', ')}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500">{b.notes || t('none')}</td>
+                    {canDelete && (
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBatch(b.id, b.batch_name)}
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                          title={t('delete')}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* Stock by Feed Item */}
       <div className="rounded-xl border border-slate-200 bg-white">

@@ -59,6 +59,7 @@ export function AnalyticsTab({
   const { t } = useI18n();
   const kpis = analytics?.kpis;
   const goodSplit = splitEggsToTrays(kpis?.goodEggs ?? 0);
+  const totalCollected = (kpis?.goodEggs ?? 0) + (kpis?.brokenEggs ?? 0);
   const trendData = (analytics?.dailyTrend || []).map((d) => ({
     ...d,
     feed_tons: Number((d.feed_kg / 1000).toFixed(3)),
@@ -189,7 +190,7 @@ export function AnalyticsTab({
       )}
 
       {/* Egg Production KPI Cards (Separate for clarity) */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
           <div className="truncate text-xs font-medium text-slate-500">{t('traysColShort')}</div>
           <KpiValue exact={fmtNum(goodSplit.trays)} compact={fmtCompactNum(goodSplit.trays)} />
@@ -214,7 +215,19 @@ export function AnalyticsTab({
           </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-3.5 sm:p-4">
+          <div className="truncate text-xs font-semibold text-slate-700">Total Eggs Collected</div>
+          <KpiValue
+            exact={fmtNum(totalCollected)}
+            compact={fmtCompactNum(totalCollected)}
+            className="text-slate-900"
+          />
+          <div className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
+            Good + Damaged
+          </div>
+        </div>
+
+        <div className="col-span-2 min-w-0 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4 lg:col-span-1">
           <div className="truncate text-xs font-medium text-emerald-800">{t('totalGoodEggsCol')}</div>
           <KpiValue
             exact={fmtNum(kpis?.goodEggs ?? 0)}

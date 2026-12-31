@@ -968,7 +968,8 @@ app.post('/api/logs', requireAuth, (req, res) => {
   const logDate = String(req.body?.log_date || toLocalDateStr()).trim();
   const feedKgInput = Number(req.body?.feed_kg);
   let feedKg = feedKgInput;
-  let feedType = String(req.body?.feed_type || 'Layer Feed').trim();
+  const feedMode = req.body?.feed_mode === 'mixed' ? 'mixed' : 'auto';
+  let feedType = String(req.body?.feed_type || (feedMode === 'mixed' ? 'Mixed Feed' : 'Layer Feed')).trim();
   const feedStage = req.body?.feed_stage === 'grower' ? 'grower' : 'layer';
   const feedRowsInput = parseFeedRows(req.body?.feeds);
   let feedRows = [];
@@ -979,6 +980,8 @@ app.post('/api/logs', requireAuth, (req, res) => {
     feedRows = feedRowsInput;
     feedKg = summary.totalKg;
     feedType = summary.label;
+  } else if (feedMode === 'mixed') {
+    feedType = 'Mixed Feed';
   }
   const eggsGood = Number(req.body?.eggs_good ?? 0);
   const eggsBroken = Number(req.body?.eggs_broken ?? 0);
@@ -1083,7 +1086,7 @@ app.post('/api/logs', requireAuth, (req, res) => {
     );
 
   const logId = Number(result.lastInsertRowid);
-  if (feedRows.length === 0 && feedKg > 0) {
+  if (feedRows.length === 0 && feedKg > 0 && feedMode !== 'mixed') {
     feedRows = [{ feed_item_id: ensureFeedItemByName(db, feedType), quantity_kg: feedKg }];
   }
   saveLogFeeds(logId, feedRows);
@@ -1135,13 +1138,20 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
       : existing.feed_stage || 'layer';
   const feedRowsInput = parseFeedRows(req.body?.feeds);
   let replaceFeeds = null;
-  if (feedRowsInput) {
+  const feedMode = req.body?.feed_mode === 'mixed' ? 'mixed' : 'auto';
+  if (feedRowsInput && feedRowsInput.length > 0) {
     const feedErr = validateFeedRows(feedRowsInput);
     if (feedErr) return res.status(400).json({ error: feedErr });
     const summary = summarizeFeedRows(feedRowsInput);
     feedKg = summary.totalKg;
-    feedType = feedRowsInput.length > 0 ? summary.label : '';
+    feedType = summary.label;
     replaceFeeds = feedRowsInput;
+  } else if (feedMode === 'mixed') {
+    feedType = 'Mixed Feed';
+    replaceFeeds = [];
+  } else if (feedRowsInput) {
+    feedKg = feedRowsInput.length > 0 ? feedKg : feedKg;
+    replaceFeeds = [];
   } else if (req.body?.feed_kg != null) {
     replaceFeeds = feedKg > 0 ? [{ feed_item_id: ensureFeedItemByName(db, feedType), quantity_kg: feedKg }] : [];
   }
@@ -2042,8 +2052,16 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
         quantity_kg: Number(f.quantity_kg.toFixed(1)),
       }));
 
+      // Fallback batch cost_per_kg on or before date (for 1-box Mixed Feed logs)
+      const batchFallbackRow = db
+        .prepare(
+          'SELECT cost_per_kg FROM feed_batches WHERE batch_date <= ? AND cost_per_kg > 0 ORDER BY batch_date DESC, id DESC LIMIT 1'
+        )
+        .get(d.date);
+      const batchCostPerKg = Number(batchFallbackRow?.cost_per_kg ?? 0);
+
       // If owner explicitly saved a day-level feed_rate_per_kg > 0, use it for that day;
-      // otherwise compute exact ingredient cost (item rate if set, else fallback feed_rate_per_kg)
+      // otherwise compute exact ingredient cost (item rate if set, else latest batch cost, else fallback feed_rate_per_kg)
       let feedCost = 0;
       let costSource = 'fallback';
       if (exact && exact.feed_rate_per_kg > 0) {
@@ -2059,15 +2077,18 @@ function buildDailyProfitData({ targetShedIds, from, to }) {
             sum += f.quantity_kg * itemRate;
             usedItemRate = true;
           } else {
-            sum += f.quantity_kg * effectiveFeedRate;
+            sum += f.quantity_kg * (batchCostPerKg > 0 ? batchCostPerKg : effectiveFeedRate);
           }
           accountedKg += f.quantity_kg;
         }
         if (d.feed_kg > accountedKg + 0.01) {
-          sum += (d.feed_kg - accountedKg) * effectiveFeedRate;
+          sum += (d.feed_kg - accountedKg) * (batchCostPerKg > 0 ? batchCostPerKg : effectiveFeedRate);
         }
         feedCost = sum;
         costSource = usedItemRate ? 'ingredients' : 'fallback';
+      } else if (batchCostPerKg > 0) {
+        feedCost = d.feed_kg * batchCostPerKg;
+        costSource = 'batch';
       } else {
         feedCost = d.feed_kg * effectiveFeedRate;
       }
@@ -2400,9 +2421,15 @@ app.get('/api/feed-stock', requireAuth, requireRole('owner', 'supervisor'), (req
   const usedByItem = farmId != null
     ? db.prepare('SELECT df.feed_item_id, COALESCE(SUM(df.quantity_kg), 0) AS kg FROM daily_log_feeds df JOIN daily_logs l ON l.id = df.log_id JOIN sheds s ON s.id = l.shed_id WHERE s.farm_id = ? GROUP BY df.feed_item_id').all(farmId)
     : db.prepare('SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg FROM daily_log_feeds GROUP BY feed_item_id').all();
+  const batchedByItem = farmId != null
+    ? db.prepare('SELECT bi.feed_item_id, COALESCE(SUM(bi.quantity_kg), 0) AS kg FROM feed_batch_items bi JOIN feed_batches b ON b.id = bi.batch_id WHERE b.farm_id = ? GROUP BY bi.feed_item_id').all(farmId)
+    : db.prepare('SELECT feed_item_id, COALESCE(SUM(quantity_kg), 0) AS kg FROM feed_batch_items GROUP BY feed_item_id').all();
 
   const inMap = new Map(inByItem.map((r) => [r.feed_item_id, r.kg]));
-  const usedMap = new Map(usedByItem.map((r) => [r.feed_item_id, r.kg]));
+  const usedMap = new Map();
+  for (const r of usedByItem) usedMap.set(r.feed_item_id, (usedMap.get(r.feed_item_id) || 0) + r.kg);
+  for (const r of batchedByItem) usedMap.set(r.feed_item_id, (usedMap.get(r.feed_item_id) || 0) + r.kg);
+  const mixedSummary = getFeedBatchSummary(farmId);
   const allItems = db
     .prepare(
       `SELECT i.id, i.name, i.active, c.id AS category_id, c.name AS category_name, c.sort_order
@@ -2435,9 +2462,177 @@ app.get('/api/feed-stock', requireAuth, requireRole('owner', 'supervisor'), (req
       balance_kg: Number((totalIn - totalUsed).toFixed(1)),
       total_cost: Number(totalCost.toFixed(2)),
     },
+    mixedSummary,
     byType,
     transactions: attachPhotos('feed_stock', txns),
   });
+});
+
+// ================= FEED BATCH MIXING (OPTION A) =================
+function getFeedBatchSummary(farmId) {
+  const totalMixed = farmId != null
+    ? db.prepare('SELECT COALESCE(SUM(total_kg), 0) AS kg FROM feed_batches WHERE farm_id = ?').get(farmId).kg
+    : db.prepare('SELECT COALESCE(SUM(total_kg), 0) AS kg FROM feed_batches').get().kg;
+  // Daily logs entered via 1-box Mixed Feed have no daily_log_feeds rows
+  const totalFed = farmId != null
+    ? db
+        .prepare(
+          `SELECT COALESCE(SUM(l.feed_kg), 0) AS kg
+           FROM daily_logs l
+           JOIN sheds s ON s.id = l.shed_id
+           WHERE s.farm_id = ? AND NOT EXISTS (SELECT 1 FROM daily_log_feeds df WHERE df.log_id = l.id)`
+        )
+        .get(farmId).kg
+    : db
+        .prepare(
+          `SELECT COALESCE(SUM(l.feed_kg), 0) AS kg
+           FROM daily_logs l
+           WHERE NOT EXISTS (SELECT 1 FROM daily_log_feeds df WHERE df.log_id = l.id)`
+        )
+        .get().kg;
+  const latestBatch = farmId != null
+    ? db.prepare('SELECT cost_per_kg FROM feed_batches WHERE farm_id = ? AND cost_per_kg > 0 ORDER BY batch_date DESC, id DESC LIMIT 1').get(farmId)
+    : db.prepare('SELECT cost_per_kg FROM feed_batches WHERE cost_per_kg > 0 ORDER BY batch_date DESC, id DESC LIMIT 1').get();
+  return {
+    total_mixed_kg: Number(totalMixed.toFixed(1)),
+    total_fed_kg: Number(totalFed.toFixed(1)),
+    ready_balance_kg: Number((totalMixed - totalFed).toFixed(1)),
+    latest_cost_per_kg: Number(latestBatch?.cost_per_kg ?? 0),
+  };
+}
+
+app.get('/api/feed-batches', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const farmId = resolveFarmId(req.user, req.query.farmId);
+  const batches = farmId != null
+    ? db
+        .prepare(
+          `SELECT b.*, f.name AS farm_name, f.code AS farm_code, u.name AS created_by_name
+           FROM feed_batches b
+           LEFT JOIN farms f ON f.id = b.farm_id
+           LEFT JOIN users u ON u.id = b.created_by
+           WHERE b.farm_id = ?
+           ORDER BY b.batch_date DESC, b.id DESC
+           LIMIT 50`
+        )
+        .all(farmId)
+    : db
+        .prepare(
+          `SELECT b.*, f.name AS farm_name, f.code AS farm_code, u.name AS created_by_name
+           FROM feed_batches b
+           LEFT JOIN farms f ON f.id = b.farm_id
+           LEFT JOIN users u ON u.id = b.created_by
+           ORDER BY b.batch_date DESC, b.id DESC
+           LIMIT 50`
+        )
+        .all();
+
+  const itemsStmt = db.prepare(
+    `SELECT bi.feed_item_id, bi.quantity_kg, bi.rate_per_kg,
+            i.name AS item_name, c.name AS category_name
+     FROM feed_batch_items bi
+     JOIN feed_items i ON i.id = bi.feed_item_id
+     JOIN feed_categories c ON c.id = i.category_id
+     WHERE bi.batch_id = ?
+     ORDER BY c.sort_order ASC, i.sort_order ASC, i.id ASC`
+  );
+  const enriched = batches.map((b) => ({
+    ...b,
+    items: itemsStmt.all(b.id),
+  }));
+  res.json({ batches: enriched, summary: getFeedBatchSummary(farmId) });
+});
+
+app.post('/api/feed-batches', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const batchDate = String(req.body?.batch_date || toLocalDateStr()).trim();
+  const batchName = String(req.body?.batch_name || 'Mixed Feed').trim() || 'Mixed Feed';
+  const notes = String(req.body?.notes || '').trim();
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  const validItems = rawItems
+    .map((it) => ({
+      feed_item_id: Number(it?.feed_item_id),
+      quantity_kg: Number(it?.quantity_kg),
+    }))
+    .filter((it) => it.feed_item_id > 0 && Number.isFinite(it.quantity_kg) && it.quantity_kg > 0);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(batchDate)) {
+    return res.status(400).json({ error: 'Invalid batch date.' });
+  }
+  if (validItems.length === 0) {
+    return res.status(400).json({ error: 'Add at least one ingredient with quantity greater than 0.' });
+  }
+
+  const farmId =
+    req.user.role === 'supervisor'
+      ? req.user.farm_id
+      : req.body?.farm_id
+      ? Number(req.body.farm_id)
+      : getDefaultFarmId();
+
+  const itemRateStmt = db.prepare(
+    'SELECT rate_per_kg FROM feed_item_rates WHERE feed_item_id = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1'
+  );
+  const purchaseRateStmt = db.prepare(
+    "SELECT cost_per_kg FROM feed_stock_txns WHERE feed_item_id = ? AND txn_type = 'in' AND cost_per_kg > 0 ORDER BY txn_date DESC, id DESC LIMIT 1"
+  );
+  const itemCheckStmt = db.prepare('SELECT id FROM feed_items WHERE id = ?');
+
+  let totalKg = 0;
+  let totalCost = 0;
+  const pricedItems = [];
+  for (const it of validItems) {
+    if (!itemCheckStmt.get(it.feed_item_id)) {
+      return res.status(400).json({ error: 'Selected ingredient does not exist.' });
+    }
+    const rateRow = itemRateStmt.get(it.feed_item_id, batchDate);
+    const purchRow = purchaseRateStmt.get(it.feed_item_id);
+    const ratePerKg = Number(rateRow?.rate_per_kg || purchRow?.cost_per_kg || 0);
+    totalKg += it.quantity_kg;
+    totalCost += it.quantity_kg * ratePerKg;
+    pricedItems.push({ ...it, rate_per_kg: ratePerKg });
+  }
+  const costPerKg = totalKg > 0 ? Number((totalCost / totalKg).toFixed(4)) : 0;
+
+  let batchId = 0;
+  db.exec('BEGIN');
+  try {
+    const info = db
+      .prepare(
+        `INSERT INTO feed_batches (farm_id, batch_date, batch_name, total_kg, total_cost, cost_per_kg, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        farmId,
+        batchDate,
+        batchName,
+        Number(totalKg.toFixed(3)),
+        Number(totalCost.toFixed(2)),
+        costPerKg,
+        notes,
+        req.user.id
+      );
+    batchId = Number(info.lastInsertRowid);
+    const insItem = db.prepare(
+      'INSERT INTO feed_batch_items (batch_id, feed_item_id, quantity_kg, rate_per_kg) VALUES (?, ?, ?, ?)'
+    );
+    for (const pi of pricedItems) {
+      insItem.run(batchId, pi.feed_item_id, Number(pi.quantity_kg.toFixed(3)), pi.rate_per_kg);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  const created = db.prepare('SELECT * FROM feed_batches WHERE id = ?').get(batchId);
+  res.status(201).json({ batch: created, summary: getFeedBatchSummary(farmId) });
+});
+
+app.delete('/api/feed-batches/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id FROM feed_batches WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Feed batch not found.' });
+  db.prepare('DELETE FROM feed_batches WHERE id = ?').run(id);
+  res.json({ deleted: true });
 });
 
 app.get('/api/feed-loads/mine', requireAuth, (req, res) => {
@@ -2539,10 +2734,13 @@ app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res
         .prepare(
           `SELECT e.id, 'sale' AS source, e.sale_date AS date, e.shed_id,
                   s.code AS shed_code, e.quantity_eggs, e.rate_per_egg, e.total_amount,
-                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name
+                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name,
+                  e.edited_at, e.edited_by, eu.name AS edited_by_name,
+                  COALESCE(e.edit_count, 0) AS edit_count
            FROM egg_sales e
            LEFT JOIN sheds s ON s.id = e.shed_id
            LEFT JOIN users u ON u.id = e.recorded_by
+           LEFT JOIN users eu ON eu.id = e.edited_by
            WHERE e.farm_id = ?
            ORDER BY e.sale_date DESC, e.id DESC`
         )
@@ -2551,10 +2749,13 @@ app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res
         .prepare(
           `SELECT e.id, 'sale' AS source, e.sale_date AS date, e.shed_id,
                   s.code AS shed_code, e.quantity_eggs, e.rate_per_egg, e.total_amount,
-                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name
+                  e.buyer_name, e.payment_status, e.notes, u.name AS recorded_by_name,
+                  e.edited_at, e.edited_by, eu.name AS edited_by_name,
+                  COALESCE(e.edit_count, 0) AS edit_count
            FROM egg_sales e
            LEFT JOIN sheds s ON s.id = e.shed_id
            LEFT JOIN users u ON u.id = e.recorded_by
+           LEFT JOIN users eu ON eu.id = e.edited_by
            ORDER BY e.sale_date DESC, e.id DESC`
         )
         .all();
@@ -2565,7 +2766,8 @@ app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res
           `SELECT l.id, 'daily_log' AS source, l.log_date AS date, l.shed_id,
                   s.code AS shed_code, l.eggs_sold AS quantity_eggs, l.sale_rate AS rate_per_egg,
                   l.sales_value AS total_amount, l.buyer_name, 'paid' AS payment_status,
-                  l.notes, u.name AS recorded_by_name
+                  l.notes, u.name AS recorded_by_name,
+                  NULL AS edited_at, NULL AS edited_by, NULL AS edited_by_name, 0 AS edit_count
            FROM daily_logs l
            JOIN sheds s ON s.id = l.shed_id
            LEFT JOIN users u ON u.id = l.submitted_by
@@ -2578,7 +2780,8 @@ app.get('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, res
           `SELECT l.id, 'daily_log' AS source, l.log_date AS date, l.shed_id,
                   s.code AS shed_code, l.eggs_sold AS quantity_eggs, l.sale_rate AS rate_per_egg,
                   l.sales_value AS total_amount, l.buyer_name, 'paid' AS payment_status,
-                  l.notes, u.name AS recorded_by_name
+                  l.notes, u.name AS recorded_by_name,
+                  NULL AS edited_at, NULL AS edited_by, NULL AS edited_by_name, 0 AS edit_count
            FROM daily_logs l
            JOIN sheds s ON s.id = l.shed_id
            LEFT JOIN users u ON u.id = l.submitted_by
@@ -2640,11 +2843,80 @@ app.post('/api/sales', requireAuth, requireRole('owner', 'supervisor'), (req, re
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
 
+app.put('/api/sales/:id', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM egg_sales WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Sale not found.' });
+  if (req.user.role === 'supervisor' && existing.farm_id !== req.user.farm_id) {
+    return res.status(403).json({ error: 'Not authorized for this farm.' });
+  }
+
+  const saleDate = String(req.body?.sale_date || existing.sale_date).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)) {
+    return res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+  }
+  const hasShedId = Object.prototype.hasOwnProperty.call(req.body || {}, 'shed_id');
+  const shedId = hasShedId ? (req.body.shed_id ? Number(req.body.shed_id) : null) : existing.shed_id;
+  if (shedId && !canAccessShed(req.user, shedId)) {
+    return res.status(403).json({ error: 'Not authorized for this farm.' });
+  }
+  const quantityEggs = Math.max(0, Math.round(Number(req.body?.quantity_eggs ?? existing.quantity_eggs)));
+  const ratePerEgg = Math.max(0, Number(req.body?.rate_per_egg ?? existing.rate_per_egg));
+  const totalAmount = Number((quantityEggs * ratePerEgg).toFixed(2));
+  const buyerName = String(req.body?.buyer_name ?? existing.buyer_name ?? '').trim();
+  const paymentStatus = req.body?.payment_status === 'pending' ? 'pending' : 'paid';
+  const notes = String(req.body?.notes ?? existing.notes ?? '').trim();
+
+  if (quantityEggs <= 0) {
+    return res.status(400).json({ error: 'Quantity sold must be greater than 0.' });
+  }
+
+  const editedAt = new Date().toISOString();
+  db.prepare(
+    `UPDATE egg_sales
+     SET sale_date = ?, shed_id = ?, quantity_eggs = ?, rate_per_egg = ?, total_amount = ?,
+         buyer_name = ?, payment_status = ?, notes = ?,
+         edited_at = ?, edited_by = ?, edit_count = COALESCE(edit_count, 0) + 1
+     WHERE id = ?`
+  ).run(
+    saleDate,
+    shedId,
+    quantityEggs,
+    ratePerEgg,
+    totalAmount,
+    buyerName,
+    paymentStatus,
+    notes,
+    editedAt,
+    req.user.id,
+    id
+  );
+
+  res.json({
+    ok: true,
+    id,
+    edited_at: editedAt,
+    edited_by: req.user.id,
+    edited_by_name: req.user.name,
+    edit_count: (existing.edit_count || 0) + 1,
+  });
+});
+
 app.patch('/api/sales/:id', requireAuth, requireRole('owner', 'supervisor'), (req, res) => {
   const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id, farm_id, payment_status FROM egg_sales WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Sale not found.' });
+  if (req.user.role === 'supervisor' && existing.farm_id !== req.user.farm_id) {
+    return res.status(403).json({ error: 'Not authorized for this farm.' });
+  }
   const status = req.body?.payment_status === 'pending' ? 'pending' : 'paid';
-  const info = db.prepare('UPDATE egg_sales SET payment_status = ? WHERE id = ?').run(status, id);
-  if (info.changes === 0) return res.status(404).json({ error: 'Sale not found.' });
+  if (status !== existing.payment_status) {
+    db.prepare(
+      `UPDATE egg_sales
+       SET payment_status = ?, edited_at = ?, edited_by = ?, edit_count = COALESCE(edit_count, 0) + 1
+       WHERE id = ?`
+    ).run(status, new Date().toISOString(), req.user.id, id);
+  }
   res.json({ ok: true, payment_status: status });
 });
 
@@ -3105,6 +3377,7 @@ app.delete('/api/users/:id', requireAuth, requireRole('owner'), (req, res) => {
     db.prepare('UPDATE vaccine_schedules SET completed_by = NULL WHERE completed_by = ?').run(userId);
     db.prepare('UPDATE feed_stock_txns SET created_by = NULL WHERE created_by = ?').run(userId);
     db.prepare('UPDATE egg_sales SET recorded_by = NULL WHERE recorded_by = ?').run(userId);
+    db.prepare('UPDATE egg_sales SET edited_by = NULL WHERE edited_by = ?').run(userId);
     db.prepare('UPDATE medicine_logs SET recorded_by = NULL WHERE recorded_by = ?').run(userId);
     db.prepare('UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = ?').run(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);

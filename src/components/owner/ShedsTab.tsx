@@ -64,7 +64,9 @@ export function ShedsTab({ sheds, farms, selectedFarmId, onRefresh, onError }: S
     setName(shed.name);
     setCapacity(String(shed.capacity));
     setInitialBirds(String(shed.initial_birds));
-    setBirdType(shed.bird_type);
+    setBirdType(
+      shed.bird_type === 'Layer' ? 'Layer' : shed.bird_type.toLowerCase().includes('chick') || shed.bird_type.toLowerCase().includes('grower') || shed.bird_type === 'Pullet' ? 'Chick / Grower' : shed.bird_type
+    );
     setBreed(shed.breed || '');
     setPlacementDate(shed.placement_date);
     setStatus(shed.status);

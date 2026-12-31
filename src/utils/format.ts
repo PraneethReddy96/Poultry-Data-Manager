@@ -131,4 +131,9 @@ export function formatBirdAge(
 
 export const FEED_TYPES = ['Layer', 'Grower'];
 export const VACCINE_METHODS = ['Drinking Water', 'Eye Drop', 'Injection (IM)', 'Injection (SC)', 'Spray', 'Wing Web'];
-export const BIRD_TYPES = ['Layer', 'Broiler', 'Pullet', 'Breeder'];
+export const BIRD_TYPES = ['Layer', 'Chick / Grower'];
+
+export function isNonLayingFlock(birdType?: string): boolean {
+  const bt = String(birdType || '').toLowerCase();
+  return bt.includes('chick') || bt.includes('grower') || bt === 'pullet';
+}

@@ -4,6 +4,8 @@ import type {
   DailyRatesResponse,
   EggStockResponse,
   Farm,
+  FeedBatch,
+  FeedBatchesResponse,
   FeedCategory,
   FeedItem,
   FeedStockResponse,
@@ -231,6 +233,24 @@ export const api = {
   deleteFeedStock: (id: number) =>
     request<{ deleted: boolean }>(`/api/feed-stock/${id}`, { method: 'DELETE' }),
 
+  // Feed Batch Mixing
+  getFeedBatches: (farmId?: string) =>
+    request<FeedBatchesResponse>(
+      `/api/feed-batches${farmId && farmId !== 'all' ? `?farmId=${encodeURIComponent(farmId)}` : ''}`
+    ),
+  createFeedBatch: (payload: {
+    batch_date: string;
+    batch_name?: string;
+    farm_id?: number;
+    items: { feed_item_id: number; quantity_kg: number }[];
+    notes?: string;
+  }) => request<{ batch: FeedBatch; summary: FeedBatchesResponse['summary'] }>('/api/feed-batches', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
+  deleteFeedBatch: (id: number) =>
+    request<{ deleted: boolean }>(`/api/feed-batches/${id}`, { method: 'DELETE' }),
+
   // Sales Register
   getSales: (farmId?: string) =>
     request<SalesResponse>(
@@ -238,6 +258,15 @@ export const api = {
     ),
   createSale: (payload: Record<string, unknown>) =>
     request<{ id: number }>('/api/sales', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSale: (id: number, payload: Record<string, unknown>) =>
+    request<{
+      ok: boolean;
+      id: number;
+      edited_at: string;
+      edited_by: number;
+      edited_by_name: string;
+      edit_count: number;
+    }>(`/api/sales/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   updateSaleStatus: (id: number, payment_status: 'paid' | 'pending') =>
     request<{ ok: boolean }>(`/api/sales/${id}`, {
       method: 'PATCH',

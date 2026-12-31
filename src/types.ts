@@ -351,6 +351,41 @@ export interface FeedStockTxn {
   photos?: PhotoMeta[];
 }
 
+export interface FeedBatchItem {
+  feed_item_id: number;
+  item_name: string;
+  category_name: string;
+  quantity_kg: number;
+  rate_per_kg: number;
+}
+
+export interface FeedBatch {
+  id: number;
+  farm_id?: number | null;
+  farm_name?: string | null;
+  farm_code?: string | null;
+  batch_date: string;
+  batch_name: string;
+  total_kg: number;
+  total_cost: number;
+  cost_per_kg: number;
+  notes: string;
+  created_by_name?: string | null;
+  items: FeedBatchItem[];
+}
+
+export interface FeedBatchSummary {
+  total_mixed_kg: number;
+  total_fed_kg: number;
+  ready_balance_kg: number;
+  latest_cost_per_kg: number;
+}
+
+export interface FeedBatchesResponse {
+  batches: FeedBatch[];
+  summary: FeedBatchSummary;
+}
+
 export interface FeedStockResponse {
   summary: {
     total_purchased_kg: number;
@@ -358,6 +393,7 @@ export interface FeedStockResponse {
     balance_kg: number;
     total_cost: number;
   };
+  mixedSummary?: FeedBatchSummary;
   byType: {
     feed_item_id?: number;
     feed_type: string;
@@ -383,6 +419,10 @@ export interface EggSaleRecord {
   payment_status: 'paid' | 'pending';
   notes: string;
   recorded_by_name: string | null;
+  edited_at?: string | null;
+  edited_by?: number | null;
+  edited_by_name?: string | null;
+  edit_count?: number;
 }
 
 export interface DailyRateRow {
@@ -402,7 +442,7 @@ export interface DailyRateRow {
   notes: string;
   effective_egg_rate: number;
   effective_feed_rate: number;
-  cost_source: 'daily_override' | 'ingredients' | 'fallback';
+  cost_source: 'daily_override' | 'ingredients' | 'batch' | 'fallback';
   egg_revenue: number;
   feed_cost: number;
   daily_profit: number;
@@ -468,7 +508,7 @@ export interface DailyRateRow {
   notes: string;
   effective_egg_rate: number;
   effective_feed_rate: number;
-  cost_source: 'daily_override' | 'ingredients' | 'fallback';
+  cost_source: 'daily_override' | 'ingredients' | 'batch' | 'fallback';
   egg_revenue: number;
   feed_cost: number;
   daily_profit: number;

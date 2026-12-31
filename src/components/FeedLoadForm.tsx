@@ -11,6 +11,7 @@ type FeedLoadUnit = 'kg' | 'tons';
 interface FeedLoadFormProps {
   feedCatalog: FeedCategory[];
   isManager?: boolean;
+  farmId?: number;
   onSaved: () => void;
   onCancel?: () => void;
 }
@@ -31,6 +32,7 @@ function getFirstFeedItemId(catalog: FeedCategory[]): string {
 export function FeedLoadForm({
   feedCatalog,
   isManager = false,
+  farmId,
   onSaved,
   onCancel,
 }: FeedLoadFormProps) {
@@ -79,6 +81,7 @@ export function FeedLoadForm({
       const res = await api.addFeedStock({
         txn_date: txnDate,
         txn_type: isManager ? txnType : 'in',
+        farm_id: isManager && farmId ? farmId : undefined,
         feed_item_id: Number(selectedFeedItemId),
         quantity_kg: quantityKg,
         cost_per_kg: isManager ? Number((Number(costPerTon || 0) / KG_PER_TON).toFixed(6)) : 0,

@@ -22,6 +22,7 @@ import type {
   DailyRatesResponse,
   EggStockResponse,
   Farm,
+  FeedBatchesResponse,
   FeedCategory,
   FeedStockResponse,
   MedicineLog,
@@ -42,7 +43,7 @@ import { FeedStockTab } from '../components/owner/FeedStockTab';
 import { SalesRegisterTab } from '../components/owner/SalesRegisterTab';
 import { MedicineRegisterTab } from '../components/owner/MedicineRegisterTab';
 import { PhotoBadgeButton } from '../components/PhotoViewer';
-import { fmtNum, fmtTons, formatShortDate, splitEggsToTrays, todayLocal } from '../utils/format';
+import { fmtNum, fmtTons, formatShortDate, isNonLayingFlock, splitEggsToTrays, todayLocal } from '../utils/format';
 import { exportPdfReport } from '../utils/exportPdfReport';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -68,6 +69,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [users, setUsers] = useState<User[]>([]);
   const [eggStock, setEggStock] = useState<EggStockResponse | null>(null);
   const [feedStock, setFeedStock] = useState<FeedStockResponse | null>(null);
+  const [feedBatches, setFeedBatches] = useState<FeedBatchesResponse | null>(null);
   const [feedCatalog, setFeedCatalog] = useState<FeedCategory[]>([]);
   const [salesData, setSalesData] = useState<SalesResponse | null>(null);
   const [medicines, setMedicines] = useState<MedicineLog[]>([]);
@@ -79,7 +81,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [farmRes, shedRes, analyticsRes, ratesRes, vacRes, logRes, userRes, eggRes, feedRes, catRes, saleRes, medRes] =
+      const [farmRes, shedRes, analyticsRes, ratesRes, vacRes, logRes, userRes, eggRes, feedRes, batchRes, catRes, saleRes, medRes] =
         await Promise.all([
           api.getFarms(true),
           api.getSheds(true, farmFilter),
@@ -96,6 +98,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           api.getUsers(),
           api.getEggStock(farmFilter),
           api.getFeedStock(farmFilter),
+          api.getFeedBatches(farmFilter),
           api.getFeedCatalog(),
           api.getSales(farmFilter),
           api.getMedicines(shedFilter, farmFilter),
@@ -109,6 +112,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       setUsers(userRes.users);
       setEggStock(eggRes);
       setFeedStock(feedRes);
+      setFeedBatches(batchRes);
       setFeedCatalog(catRes.categories);
       setSalesData(saleRes);
       setMedicines(medRes.medicines);
@@ -295,7 +299,9 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       ) : activeTab === 'feed-stock' ? (
         <FeedStockTab
           data={feedStock}
+          batches={feedBatches}
           feedCatalog={feedCatalog}
+          farmId={farmFilter !== 'all' ? Number(farmFilter) : undefined}
           canDelete
           onRefresh={loadAll}
           onError={setError}
@@ -304,6 +310,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
         <SalesRegisterTab
           data={salesData}
           sheds={activeSheds}
+          farmId={farmFilter !== 'all' ? Number(farmFilter) : undefined}
           canDelete
           onRefresh={loadAll}
           onError={setError}
@@ -410,6 +417,7 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                     <th className="px-4 py-3 text-right">{t('looseEggsCol')}</th>
                     <th className="px-4 py-3 text-right">{t('damagedEggsCol')}</th>
                     <th className="px-4 py-3 text-right">{t('totalGoodEggsCol')}</th>
+                    <th className="px-4 py-3 text-right">{t('mortalityShort')}</th>
                     <th className="px-4 py-3">{t('vaccine')}</th>
                     <th className="px-4 py-3">{t('photosLabel')}</th>
                     <th className="px-4 py-3 text-right">{t('action')}</th>
@@ -418,19 +426,28 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                 <tbody className="divide-y divide-slate-100">
                   {logs.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={12} className="px-4 py-8 text-center text-slate-500">
                         {t('noLogsFound')}
                       </td>
                     </tr>
                   ) : (
                     logs.map((log) => {
+                      const shed = sheds.find((s) => s.id === log.shed_id);
+                      const nonLaying = isNonLayingFlock(shed?.bird_type);
                       const sp = splitEggsToTrays(log.eggs_good);
                       return (
                         <tr key={log.id} className="hover:bg-slate-50/70">
                           <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                             {formatShortDate(log.log_date)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">{log.shed_code}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                            {log.shed_code}
+                            {nonLaying && shed?.bird_type && (
+                              <span className="ml-1.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                                {shed.bird_type}
+                              </span>
+                            )}
+                          </td>
                           <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                             {log.submitted_by_name || t('none')}
                           </td>
@@ -438,16 +455,19 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                             {fmtTons(log.feed_kg)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
-                            {fmtNum(sp.trays)}
+                            {nonLaying ? '—' : fmtNum(sp.trays)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                            {sp.loose}
+                            {nonLaying ? '—' : sp.loose}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-rose-700">
-                            {fmtNum(log.eggs_broken)}
+                            {nonLaying ? '—' : fmtNum(log.eggs_broken)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
-                            {fmtNum(log.eggs_good)}
+                            {nonLaying ? '—' : fmtNum(log.eggs_good)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-800">
+                            {fmtNum(log.mortality)}
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-600">
                             {log.vaccine_done ? log.vaccine_name : t('none')}

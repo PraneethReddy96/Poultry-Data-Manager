@@ -17,6 +17,7 @@ import {
   formatBirdAge,
   formatShortDate,
   formatTraysAndEggs,
+  isNonLayingFlock,
   splitDaysToWeeksDays,
   splitEggsToTrays,
   todayLocal,
@@ -52,6 +53,7 @@ interface SupervisorEntryFormProps {
   existingLogs?: DailyLog[];
   initialShedId?: number;
   editingLog?: DailyLog | null;
+  readyFeedKg?: number;
   onSaved: () => void;
   onShedUpdated: () => void;
   onEditExisting?: (log: DailyLog) => void;
@@ -64,6 +66,7 @@ export function SupervisorEntryForm({
   existingLogs = [],
   initialShedId,
   editingLog,
+  readyFeedKg,
   onSaved,
   onShedUpdated,
   onEditExisting,
@@ -80,22 +83,37 @@ export function SupervisorEntryForm({
   const [shedId, setShedId] = useState<number>(defaultShedId);
   const [logDate, setLogDate] = useState<string>(editingLog?.log_date ?? todayLocal());
 
-  // Egg count matrix (Total Eggs <-> Trays + Loose Eggs synced)
-  const initTotalEggs = editingLog ? editingLog.eggs_good + editingLog.eggs_broken : 0;
-  const initSplit = splitEggsToTrays(initTotalEggs);
-  const [totalEggsStr, setTotalEggsStr] = useState<string>(editingLog ? String(initTotalEggs) : '');
+  // Egg count matrix:
+  // Good Eggs = Trays × 30 + Loose Eggs
+  // Total Eggs Collected = Good Eggs + Damaged Eggs
+  // Total Good Eggs = Total Eggs Collected − Damaged Eggs
+  const initGoodEggs = editingLog ? editingLog.eggs_good : 0;
+  const initDamagedEggs = editingLog ? editingLog.eggs_broken : 0;
+  const initSplit = splitEggsToTrays(initGoodEggs);
   const [traysStr, setTraysStr] = useState<string>(editingLog ? String(initSplit.trays) : '');
   const [looseEggsStr, setLooseEggsStr] = useState<string>(editingLog ? String(initSplit.loose) : '0');
-  const [damageEggs, setDamageEggs] = useState<string>(editingLog ? String(editingLog.eggs_broken) : '0');
+  const [damageEggs, setDamageEggs] = useState<string>(editingLog ? String(initDamagedEggs) : '0');
+  const [totalEggsStr, setTotalEggsStr] = useState<string>(
+    editingLog ? String(initGoodEggs + initDamagedEggs) : ''
+  );
 
-  // Feed rows (Feed Ingredients + Minerals & Additives)
+  // Feed: 1-box daily mixed feed default + optional manual raw ingredients
+  const [simpleFeedQty, setSimpleFeedQty] = useState<string>(
+    editingLog && (editingLog.feeds || []).length === 0 && editingLog.feed_kg > 0
+      ? String(editingLog.feed_kg)
+      : ''
+  );
+  const [simpleFeedUnit, setSimpleFeedUnit] = useState<FeedUnit>('kg');
+  const [useManualIngredients, setUseManualIngredients] = useState<boolean>(
+    Boolean(editingLog && (editingLog.feeds || []).length > 0)
+  );
   const [ingredientRows, setIngredientRows] = useState<FeedRow[]>([
     { feed_item_id: '', quantity: '', unit: 'kg' },
   ]);
   const [additiveRows, setAdditiveRows] = useState<FeedRow[]>([]);
 
-  // Mortality / Culling / Notes
-  const [mortality, setMortality] = useState<string>(editingLog ? String(editingLog.mortality) : '0');
+  // Mortality (MANDATORY — starts blank on new entry) / Culling / Notes
+  const [mortality, setMortality] = useState<string>(editingLog ? String(editingLog.mortality) : '');
   const [culling, setCulling] = useState<string>(editingLog ? String(editingLog.culling ?? 0) : '0');
   const [notes, setNotes] = useState<string>(editingLog?.notes || '');
 
@@ -123,14 +141,17 @@ export function SupervisorEntryForm({
     if (editingLog) {
       setShedId(editingLog.shed_id);
       setLogDate(editingLog.log_date);
-      const tot = editingLog.eggs_good + editingLog.eggs_broken;
-      const sp = splitEggsToTrays(tot);
-      setTotalEggsStr(String(tot));
+      const sp = splitEggsToTrays(editingLog.eggs_good);
       setTraysStr(String(sp.trays));
       setLooseEggsStr(String(sp.loose));
       setDamageEggs(String(editingLog.eggs_broken));
+      setTotalEggsStr(String(editingLog.eggs_good + editingLog.eggs_broken));
 
       const feeds = editingLog.feeds || [];
+      const hasRawFeeds = feeds.length > 0;
+      setUseManualIngredients(hasRawFeeds);
+      setSimpleFeedQty(!hasRawFeeds && editingLog.feed_kg > 0 ? String(editingLog.feed_kg) : '');
+      setSimpleFeedUnit('kg');
       const nextIng: FeedRow[] = [];
       const nextAdd: FeedRow[] = [];
       for (const f of feeds) {
@@ -179,7 +200,29 @@ export function SupervisorEntryForm({
     });
   }, [feedCatalog]);
 
-  // Two-way egg count math handlers
+  // Two-way egg count math:
+  // Good = Trays × 30 + Loose Eggs
+  // Total Collected = Good + Damaged
+  // Good = Total Collected − Damaged
+  const handleTraysLooseOrDamagedChange = (
+    nextTrays: string,
+    nextLoose: string,
+    nextDamaged: string
+  ) => {
+    setTraysStr(nextTrays);
+    setLooseEggsStr(nextLoose);
+    setDamageEggs(nextDamaged);
+    if (nextTrays === '' && nextLoose === '' && nextDamaged === '') {
+      setTotalEggsStr('');
+      return;
+    }
+    const tr = Math.max(0, Math.round(Number(nextTrays) || 0));
+    const lo = Math.max(0, Math.round(Number(nextLoose) || 0));
+    const dmg = Math.max(0, Math.round(Number(nextDamaged) || 0));
+    const totalCollected = tr * EGGS_PER_TRAY + lo + dmg;
+    setTotalEggsStr(String(totalCollected));
+  };
+
   const handleTotalEggsChange = (val: string) => {
     setTotalEggsStr(val);
     if (val === '') {
@@ -187,35 +230,30 @@ export function SupervisorEntryForm({
       setLooseEggsStr('0');
       return;
     }
-    const n = Math.max(0, Math.round(Number(val) || 0));
-    const sp = splitEggsToTrays(n);
+    const totalCollected = Math.max(0, Math.round(Number(val) || 0));
+    const dmg = Math.max(0, Math.round(Number(damageEggs) || 0));
+    const good = Math.max(0, totalCollected - dmg);
+    const sp = splitEggsToTrays(good);
     setTraysStr(String(sp.trays));
     setLooseEggsStr(String(sp.loose));
   };
 
-  const handleTraysOrLooseChange = (nextTrays: string, nextLoose: string) => {
-    setTraysStr(nextTrays);
-    setLooseEggsStr(nextLoose);
-    if (nextTrays === '' && nextLoose === '') {
-      setTotalEggsStr('');
-      return;
-    }
-    const tr = Math.max(0, Math.round(Number(nextTrays) || 0));
-    const lo = Math.max(0, Math.round(Number(nextLoose) || 0));
-    const total = tr * EGGS_PER_TRAY + lo;
-    setTotalEggsStr(String(total));
-  };
-
   const selectedShed = sheds.find((s) => s.id === shedId);
-  const totalEggsNum = Math.max(0, Math.round(Number(totalEggsStr || 0)));
-  const damageNum = Math.max(0, Math.round(Number(damageEggs || 0)));
-  const goodEggsNum = Math.max(0, totalEggsNum - damageNum);
+  const hideEggs = isNonLayingFlock(selectedShed?.bird_type);
+  const damageNum = hideEggs ? 0 : Math.max(0, Math.round(Number(damageEggs || 0)));
+  const totalEggsNum = hideEggs ? 0 : Math.max(0, Math.round(Number(totalEggsStr || 0)));
+  const goodEggsNum = hideEggs ? 0 : Math.max(0, totalEggsNum - damageNum);
   const mortNum = Math.max(0, Math.round(Number(mortality || 0)));
   const cullNum = Math.max(0, Math.round(Number(culling || 0)));
 
-  const totalFeedKg = Number(
+  const rawSimpleFeed = Math.max(0, Number(simpleFeedQty || 0));
+  const simpleFeedKg = Number(
+    (simpleFeedUnit === 'tons' ? rawSimpleFeed * KG_PER_TON : rawSimpleFeed).toFixed(3)
+  );
+  const manualFeedKg = Number(
     [...ingredientRows, ...additiveRows].reduce((sum, r) => sum + rowToKg(r), 0).toFixed(3)
   );
+  const totalFeedKg = useManualIngredients ? manualFeedKg : simpleFeedKg;
 
   const pickNextUnused = (items: { id: number }[], current: FeedRow[]) => {
     const used = new Set(current.map((r) => r.feed_item_id));
@@ -269,20 +307,28 @@ export function SupervisorEntryForm({
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    if (mortality.trim() === '' || Number(mortality) < 0 || Number.isNaN(Number(mortality))) {
+      setError('Mortality is mandatory — please enter dead birds count (enter 0 if none).');
+      return;
+    }
     setSubmitting(true);
 
-    const validFeeds = [...ingredientRows, ...additiveRows]
-      .filter((r) => r.feed_item_id && rowToKg(r) > 0)
-      .map((r) => ({
-        feed_item_id: Number(r.feed_item_id),
-        quantity_kg: Number(rowToKg(r).toFixed(3)),
-      }));
+    const validFeeds = useManualIngredients
+      ? [...ingredientRows, ...additiveRows]
+          .filter((r) => r.feed_item_id && rowToKg(r) > 0)
+          .map((r) => ({
+            feed_item_id: Number(r.feed_item_id),
+            quantity_kg: Number(rowToKg(r).toFixed(3)),
+          }))
+      : [];
 
     const payload = {
       shed_id: shedId,
       log_date: logDate,
       opening_birds: selectedShed?.live_birds ?? undefined,
       feed_kg: totalFeedKg,
+      feed_mode: useManualIngredients ? 'auto' : 'mixed',
+      feed_type: useManualIngredients ? undefined : 'Mixed Feed',
       feeds: validFeeds,
       eggs_good: goodEggsNum,
       eggs_broken: damageNum,
@@ -325,11 +371,14 @@ export function SupervisorEntryForm({
         setTraysStr('');
         setLooseEggsStr('0');
         setDamageEggs('0');
+        setSimpleFeedQty('');
+        setSimpleFeedUnit('kg');
+        setUseManualIngredients(false);
         setIngredientRows([
           { feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'kg' },
         ]);
         setAdditiveRows([]);
-        setMortality('0');
+        setMortality('');
         setCulling('0');
         setNotes('');
         setExistingEggPhotos([]);
@@ -562,7 +611,12 @@ export function SupervisorEntryForm({
         </div>
       )}
 
-      {/* Eggs Section: Two-way Total Eggs <-> Trays + Loose Eggs + Damage + Tray Photos */}
+      {/* Eggs Section (Hidden for Chick / Grower / Pullet sheds) */}
+      {hideEggs ? (
+        <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm text-sky-900">
+          <strong>{selectedShed?.bird_type}</strong> flock — egg collection is not required for this shed. Please record <strong>Feed Used</strong> and <strong>Mortality</strong> below.
+        </div>
+      ) : (
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm font-semibold text-slate-900">{t('eggsSectionTitle')}</div>
@@ -580,7 +634,7 @@ export function SupervisorEntryForm({
               step="1"
               inputMode="numeric"
               value={traysStr}
-              onChange={(e) => handleTraysOrLooseChange(e.target.value, looseEggsStr)}
+              onChange={(e) => handleTraysLooseOrDamagedChange(e.target.value, looseEggsStr, damageEggs)}
               placeholder="e.g. 100"
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
@@ -596,7 +650,7 @@ export function SupervisorEntryForm({
               step="1"
               inputMode="numeric"
               value={looseEggsStr}
-              onChange={(e) => handleTraysOrLooseChange(traysStr, e.target.value)}
+              onChange={(e) => handleTraysLooseOrDamagedChange(traysStr, e.target.value, damageEggs)}
               placeholder="0–29"
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
@@ -612,7 +666,7 @@ export function SupervisorEntryForm({
               step="1"
               inputMode="numeric"
               value={damageEggs}
-              onChange={(e) => setDamageEggs(e.target.value)}
+              onChange={(e) => handleTraysLooseOrDamagedChange(traysStr, looseEggsStr, e.target.value)}
               placeholder="0"
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
@@ -630,7 +684,7 @@ export function SupervisorEntryForm({
               inputMode="numeric"
               value={totalEggsStr}
               onChange={(e) => handleTotalEggsChange(e.target.value)}
-              placeholder="e.g. 3003"
+              placeholder="e.g. 3010"
               className="h-[40px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm font-semibold tabular-nums outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
@@ -643,7 +697,7 @@ export function SupervisorEntryForm({
           </span>
           <div className="flex items-baseline gap-2 tabular-nums">
             <span className="text-lg font-bold text-emerald-900">{fmtNum(goodEggsNum)}</span>
-            {totalEggsNum > 0 && (
+            {goodEggsNum > 0 && (
               <span className="text-xs font-medium text-emerald-700">
                 ({formatTraysAndEggs(goodEggsNum, t('traysShort'), t('eggsWord'))})
               </span>
@@ -676,23 +730,100 @@ export function SupervisorEntryForm({
           />
         </div>
       </div>
+      )}
 
-      {/* Feed Section: Feed Ingredients + Minerals & Additives */}
+      {/* Feed Section: 1-box Mixed Feed default + optional raw ingredients */}
       <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm font-semibold text-slate-900">{t('feedIngredientsUsage')}</div>
-          <div className="text-xs font-medium text-slate-600 tabular-nums">
-            {t('totalFeedLabel')}{' '}
-            <strong className="text-emerald-700">
-              {fmtTons(totalFeedKg)} {t('tons')}
-            </strong>
-            {totalFeedKg > 0 && (
-              <span className="ml-1 text-slate-400">
-                ({fmtNum(totalFeedKg, totalFeedKg % 1 === 0 ? 0 : 1)} {t('kg')})
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-semibold text-slate-900">
+            {useManualIngredients ? t('feedIngredientsUsage') : 'Feed Used (Mixed Feed)'}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {!useManualIngredients && readyFeedKg !== undefined && (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                  readyFeedKg >= 0
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                }`}
+              >
+                Ready Mixed Feed: {fmtTons(readyFeedKg)} {t('tons')}
               </span>
             )}
+            <div className="text-xs font-medium text-slate-600 tabular-nums">
+              {t('totalFeedLabel')}{' '}
+              <strong className="text-emerald-700">
+                {fmtTons(totalFeedKg)} {t('tons')}
+              </strong>
+              {totalFeedKg > 0 && (
+                <span className="ml-1 text-slate-400">
+                  ({fmtNum(totalFeedKg, totalFeedKg % 1 === 0 ? 0 : 1)} {t('kg')})
+                </span>
+              )}
+            </div>
           </div>
         </div>
+
+        {!useManualIngredients ? (
+          <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px]">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                  Feed Used Today
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.001"
+                  inputMode="decimal"
+                  value={simpleFeedQty}
+                  onChange={(e) => setSimpleFeedQty(e.target.value)}
+                  placeholder={simpleFeedUnit === 'tons' ? 'e.g. 0.5' : 'e.g. 500'}
+                  className="h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                  Unit
+                </label>
+                <select
+                  value={simpleFeedUnit}
+                  onChange={(e) => setSimpleFeedUnit(e.target.value as FeedUnit)}
+                  className="h-[42px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                >
+                  <option value="kg">{t('unitKg')}</option>
+                  <option value="tons">{t('unitTons')}</option>
+                </select>
+              </div>
+            </div>
+            {rawSimpleFeed > 0 && (
+              <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums">
+                {simpleFeedUnit === 'tons'
+                  ? `= ${fmtNum(simpleFeedKg, 1)} ${t('kg')}`
+                  : `= ${fmtTons(simpleFeedKg)} ${t('tons')}`}
+              </div>
+            )}
+            <div className="mt-3 border-t border-slate-100 pt-2.5">
+              <button
+                type="button"
+                onClick={() => setUseManualIngredients(true)}
+                className="text-xs font-medium text-slate-500 underline-offset-2 hover:text-emerald-700 hover:underline"
+              >
+                Or enter raw ingredients manually (optional)
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>
+              <button
+                type="button"
+                onClick={() => setUseManualIngredients(false)}
+                className="text-xs font-medium text-emerald-700 underline-offset-2 hover:underline"
+              >
+                ← Back to simple 1-box mixed feed
+              </button>
+            </div>
 
         {/* Feed Ingredients Dropdown Rows */}
         <div className="rounded-lg border border-slate-200 bg-white p-3.5">
@@ -871,6 +1002,8 @@ export function SupervisorEntryForm({
             </button>
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Mortality, Culling & Mortality Photos */}
@@ -878,17 +1011,19 @@ export function SupervisorEntryForm({
         <div className="text-sm font-semibold text-slate-900">{t('mortalitySectionTitle')}</div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600">
-              {t('mortalityLabel')}
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              {t('mortalityLabel')} <span className="text-rose-600">*</span>
             </label>
             <input
               type="number"
+              required
               min="0"
               step="1"
               inputMode="numeric"
               value={mortality}
               onChange={(e) => setMortality(e.target.value)}
-              className="h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+              placeholder="Enter 0 if none"
+              className="h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm tabular-nums outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
             />
           </div>
           <div>

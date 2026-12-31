@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
-import type { SalesResponse, Shed } from '../../types';
+import type { EggSaleRecord, SalesResponse, Shed } from '../../types';
 import {
   EGGS_PER_TRAY,
   fmtCompactNum,
@@ -20,9 +20,23 @@ function fmtRateInput(val: number, decimals = 2): string {
   return String(Number(val.toFixed(decimals)));
 }
 
+function formatEditedStamp(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 interface SalesRegisterTabProps {
   data: SalesResponse | null;
   sheds: Shed[];
+  farmId?: number;
   canDelete: boolean;
   onRefresh: () => void;
   onError: (msg: string) => void;
@@ -31,12 +45,14 @@ interface SalesRegisterTabProps {
 export function SalesRegisterTab({
   data,
   sheds,
+  farmId,
   canDelete,
   onRefresh,
   onError,
 }: SalesRegisterTabProps) {
   const { t } = useI18n();
   const [showForm, setShowForm] = useState(false);
+  const [editingSale, setEditingSale] = useState<EggSaleRecord | null>(null);
   const [saleDate, setSaleDate] = useState(todayLocal());
   const [shedId, setShedId] = useState<string>('');
   const [traysSold, setTraysSold] = useState('');
@@ -54,6 +70,39 @@ export function SalesRegisterTab({
     Math.max(0, Math.round(Number(looseSold || 0)));
   const previewTotal = totalSoldEggs * Math.max(0, Number(ratePerEgg || 0));
 
+  const resetForm = () => {
+    setEditingSale(null);
+    setSaleDate(todayLocal());
+    setShedId('');
+    setTraysSold('');
+    setLooseSold('0');
+    setRatePerEgg('5.5');
+    setRatePerTray(fmtRateInput(5.5 * EGGS_PER_TRAY, 2));
+    setBuyerName('');
+    setPaymentStatus('paid');
+    setNotes('');
+  };
+
+  const openCreateForm = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const openEditForm = (row: EggSaleRecord) => {
+    const sp = splitEggsToTrays(row.quantity_eggs);
+    setEditingSale(row);
+    setSaleDate(row.date);
+    setShedId(row.shed_id ? String(row.shed_id) : '');
+    setTraysSold(String(sp.trays));
+    setLooseSold(String(sp.loose));
+    setRatePerEgg(fmtRateInput(row.rate_per_egg, 2) || '0');
+    setRatePerTray(fmtRateInput(row.rate_per_egg * EGGS_PER_TRAY, 2) || '0');
+    setBuyerName(row.buyer_name || '');
+    setPaymentStatus(row.payment_status);
+    setNotes(row.notes || '');
+    setShowForm(true);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (totalSoldEggs <= 0) {
@@ -62,7 +111,7 @@ export function SalesRegisterTab({
     }
     setSaving(true);
     try {
-      await api.createSale({
+      const payload = {
         sale_date: saleDate,
         shed_id: shedId ? Number(shedId) : null,
         quantity_eggs: totalSoldEggs,
@@ -70,11 +119,16 @@ export function SalesRegisterTab({
         buyer_name: buyerName,
         payment_status: paymentStatus,
         notes,
-      });
-      setTraysSold('');
-      setLooseSold('0');
-      setBuyerName('');
-      setNotes('');
+      };
+      if (editingSale) {
+        await api.updateSale(editingSale.id, payload);
+      } else {
+        await api.createSale({
+          ...payload,
+          farm_id: farmId,
+        });
+      }
+      resetForm();
       setShowForm(false);
       onRefresh();
     } catch (err) {
@@ -107,7 +161,7 @@ export function SalesRegisterTab({
       <div className="flex justify-end">
         <button
           type="button"
-          onClick={() => setShowForm(true)}
+          onClick={openCreateForm}
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
         >
           <Plus className="h-4 w-4 shrink-0" /> {t('recordSale')}
@@ -150,10 +204,15 @@ export function SalesRegisterTab({
       {showForm && (
         <form onSubmit={handleSubmit} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-slate-900">{t('recordSale')}</h3>
+            <h3 className="text-base font-semibold text-slate-900">
+              {editingSale ? 'Edit Sale' : t('recordSale')}
+            </h3>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
             >
               <X className="h-4 w-4" />
@@ -308,7 +367,10 @@ export function SalesRegisterTab({
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  resetForm();
+                }}
                 className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 {t('cancel')}
@@ -318,7 +380,7 @@ export function SalesRegisterTab({
                 disabled={saving}
                 className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
               >
-                {saving ? t('saving') : t('save')}
+                {saving ? t('saving') : editingSale ? t('saveChanges') : t('save')}
               </button>
             </div>
           </div>
@@ -340,16 +402,40 @@ export function SalesRegisterTab({
                 <th className="px-4 py-3 text-right">{t('salesValueCalc')}</th>
                 <th className="px-4 py-3">{t('source')}</th>
                 <th className="px-4 py-3">{t('paymentStatus')}</th>
-                {canDelete && <th className="px-4 py-3 text-right">{t('action')}</th>}
+                <th className="px-4 py-3 text-right">{t('action')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(data?.sales || []).map((row) => {
                 const sp = splitEggsToTrays(row.quantity_eggs);
+                const isEdited = (row.edit_count ?? 0) > 0 || Boolean(row.edited_at);
+                const editedLabel = isEdited
+                  ? [
+                      row.edited_by_name ? `by ${row.edited_by_name}` : '',
+                      formatEditedStamp(row.edited_at),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
                 return (
                 <tr key={`${row.source}-${row.id}`} className="hover:bg-slate-50/70">
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
-                    {formatShortDate(row.date)}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{formatShortDate(row.date)}</span>
+                      {isEdited && (
+                        <span
+                          title={editedLabel ? `Edited ${editedLabel}` : 'Edited'}
+                          className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                        >
+                          Edited
+                        </span>
+                      )}
+                    </div>
+                    {isEdited && editedLabel && (
+                      <div className="mt-0.5 text-[10px] font-normal text-amber-700/90">
+                        {editedLabel}
+                      </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                     {row.shed_code || t('allSheds')}
@@ -396,22 +482,32 @@ export function SalesRegisterTab({
                       </span>
                     )}
                   </td>
-                  {canDelete && (
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {row.source === 'sale' ? (
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                    {row.source === 'sale' ? (
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleDelete(row.id)}
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                          title={t('delete')}
+                          onClick={() => openEditForm(row)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          title={t('edit')}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" /> {t('edit')}
                         </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">{t('none')}</span>
-                      )}
-                    </td>
-                  )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(row.id)}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            title={t('delete')}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">{t('none')}</span>
+                    )}
+                  </td>
                 </tr>
                 );
               })}
