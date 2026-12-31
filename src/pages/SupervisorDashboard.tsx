@@ -143,44 +143,107 @@ export function SupervisorDashboard({ user, onLogout }: SupervisorDashboardProps
           {t('loadingFarmBoard')}
         </div>
       ) : activeTab === 'entry' ? (
-        <div className="space-y-6">
-          {/* Quick Shed Cards with Auto-Counted Bird Age */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {sheds.map((shed) => (
-              <button
-                key={shed.id}
-                type="button"
-                onClick={() => {
-                  if (!editingLog) setSelectedShedId(shed.id);
-                }}
-                className={`min-w-0 overflow-hidden rounded-xl border bg-white p-4 text-left transition-colors ${
-                  selectedShedId === shed.id && !editingLog
-                    ? 'border-emerald-500 ring-1 ring-emerald-500/20'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {shed.code} · {shed.bird_type}
+        <div className="space-y-4 sm:space-y-6">
+          {/* Quick Shed Strip (compact horizontal swipe on mobile, grid on tablet/desktop) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 sm:hidden">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <span>Sheds ({sheds.length})</span>
+                {sheds.length > 2 && (
+                  <span className="font-normal text-slate-400">· Swipe →</span>
+                )}
+              </div>
+              {missingCount > 0 ? (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                  {missingCount} missing
+                </span>
+              ) : sheds.length > 0 ? (
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  All logged
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1.5 sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:pb-0 lg:grid-cols-4">
+              {sheds.map((shed) => {
+                const isSelected = (selectedShedId ?? sheds[0]?.id) === shed.id && !editingLog;
+                const isLogged = Boolean(shed.today_log);
+                return (
+                  <button
+                    key={shed.id}
+                    type="button"
+                    onClick={() => {
+                      if (!editingLog) setSelectedShedId(shed.id);
+                    }}
+                    className={`w-[144px] shrink-0 snap-start overflow-hidden rounded-xl border p-2.5 text-left transition-colors sm:w-auto sm:min-w-0 sm:p-4 ${
+                      isSelected
+                        ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-500/20'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    {/* Mobile compact layout */}
+                    <div className="sm:hidden">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate text-xs font-semibold text-slate-900">
+                          {shed.name}
+                        </span>
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            isLogged ? 'bg-emerald-500' : 'bg-amber-500'
+                          }`}
+                        />
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                        <span className="truncate">{shed.bird_type}</span>
+                        <span className="shrink-0 tabular-nums">
+                          {formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[10px] font-semibold ${
+                            isLogged ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {isLogged ? 'Logged' : 'Missing'}
+                        </span>
+                        {shed.is_culled && (
+                          <span className="rounded bg-rose-100 px-1 py-0.5 text-[9px] font-medium text-rose-700">
+                            {t('culledBadge')}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-sm font-semibold text-slate-900">{shed.name}</div>
-                  </div>
-                  <LogStatusBadge status={shed.today_log ? 'approved' : 'missing'} />
-                </div>
-                <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-600">
-                  <CalendarClock className="h-3.5 w-3.5 text-emerald-700" />
-                  <span className="tabular-nums">
-                    {formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))} ({shed.age_days} {t('daysShort')})
-                  </span>
-                  {shed.is_culled && (
-                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                      {t('culledBadge')}
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))}
+
+                    {/* Tablet / Desktop card layout */}
+                    <div className="hidden sm:block">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            {shed.code} · {shed.bird_type}
+                          </div>
+                          <div className="truncate text-sm font-semibold text-slate-900">
+                            {shed.name}
+                          </div>
+                        </div>
+                        <LogStatusBadge status={isLogged ? 'approved' : 'missing'} />
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-600">
+                        <CalendarClock className="h-3.5 w-3.5 text-emerald-700" />
+                        <span className="tabular-nums">
+                          {formatBirdAge(shed.age_days, t('weeksShort'), t('daysShort'))} ({shed.age_days} {t('daysShort')})
+                        </span>
+                        {shed.is_culled && (
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                            {t('culledBadge')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
