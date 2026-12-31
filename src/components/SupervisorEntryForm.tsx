@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Plus,
   Trash2,
@@ -819,9 +820,10 @@ export function SupervisorEntryForm({
               <button
                 type="button"
                 onClick={() => setUseManualIngredients(false)}
-                className="text-xs font-medium text-emerald-700 underline-offset-2 hover:underline"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-700 bg-emerald-700 px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 sm:w-auto"
               >
-                ← Back to simple 1-box mixed feed
+                <ArrowLeft className="h-4 w-4 shrink-0" />
+                Back to Mixed Feed (Simple Entry)
               </button>
             </div>
 
