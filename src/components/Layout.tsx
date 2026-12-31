@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { LogOut, Menu, X, Feather, Download, KeyRound } from 'lucide-react';
+import { LogOut, Menu, X, Feather, Download, KeyRound, Share, PlusSquare, MoreVertical, Copy, Check } from 'lucide-react';
 import type { User } from '../types';
 import { useI18n } from '../i18n/I18nContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -8,6 +8,12 @@ import { ChangePasswordModal } from './ChangePasswordModal';
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+declare global {
+  interface Window {
+    __deferredInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
 }
 
 export interface NavItem {
@@ -47,9 +53,18 @@ export function Layout({
   const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
+    typeof window !== 'undefined' ? window.__deferredInstallPrompt ?? null : null
+  );
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isInAppBrowser = /WhatsApp|Instagram|FBAN|FBAV|Line|Telegram/i.test(ua);
+  const isSafariIOS = isIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua) && !isInAppBrowser;
 
   useEffect(() => {
     const standalone =
@@ -58,12 +73,18 @@ export function Layout({
     setIsStandalone(Boolean(standalone));
     const onPrompt = (e: Event) => {
       e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
+      const promptEvt = e as BeforeInstallPromptEvent;
+      window.__deferredInstallPrompt = promptEvt;
+      setInstallPrompt(promptEvt);
     };
     const onInstalled = () => {
+      window.__deferredInstallPrompt = null;
       setInstallPrompt(null);
       setIsStandalone(true);
     };
+    if (window.__deferredInstallPrompt) {
+      setInstallPrompt(window.__deferredInstallPrompt);
+    }
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
     return () => {
@@ -72,13 +93,28 @@ export function Layout({
     };
   }, []);
 
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Fallback: ignore
+    }
+  };
+
   const handleInstall = async () => {
-    if (installPrompt) {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice.outcome === 'accepted') setInstallPrompt(null);
+    const promptEvt = installPrompt || window.__deferredInstallPrompt;
+    if (promptEvt) {
+      await promptEvt.prompt();
+      const choice = await promptEvt.userChoice;
+      if (choice.outcome === 'accepted') {
+        window.__deferredInstallPrompt = null;
+        setInstallPrompt(null);
+      }
       return;
     }
+    setCopiedUrl(false);
     setShowInstallHelp(true);
   };
 
@@ -280,45 +316,97 @@ export function Layout({
           onClick={() => setShowInstallHelp(false)}
         >
           <div
-            className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-slate-900">Install {t('appName')}</h3>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
+                  <Feather className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold leading-tight text-slate-900">
+                    Install {t('appName')}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {isIOS ? 'iPhone / iPad' : isAndroid ? 'Android phone' : 'Add to your home screen'}
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowInstallHelp(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
                 aria-label={t('close')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="space-y-3 text-sm text-slate-700">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  iPhone / iPad (Safari)
+
+            {isIOS ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200">
+                    <Share className="h-4 w-4" />
+                  </div>
+                  <div className="text-sm text-slate-800">
+                    Tap <strong>Share</strong>
+                  </div>
                 </div>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs text-slate-700">
-                  <li>Open this link in <strong>Safari</strong>.</li>
-                  <li>Tap the <strong>Share</strong> icon (square with ↑ arrow) at the bottom.</li>
-                  <li>Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</li>
-                </ol>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Android / Laptop (Chrome / Edge)
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200">
+                    <PlusSquare className="h-4 w-4" />
+                  </div>
+                  <div className="text-sm text-slate-800">
+                    Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>
+                  </div>
                 </div>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs text-slate-700">
-                  <li>Tap the <strong>⋮</strong> menu (top-right).</li>
-                  <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
-                </ol>
+                {!isSafariIOS && (
+                  <button
+                    type="button"
+                    onClick={handleCopyUrl}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    {copiedUrl ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copiedUrl ? 'Copied! Open in Safari' : 'Open in Safari (Copy Link)'}
+                  </button>
+                )}
               </div>
-            </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200">
+                    <MoreVertical className="h-4 w-4" />
+                  </div>
+                  <div className="text-sm text-slate-800">
+                    {isInAppBrowser ? (
+                      <>
+                        Open in <strong>Chrome</strong>, then tap <strong>Install</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Tap <strong>⋮</strong> / <strong>≡</strong> → <strong>Install app</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {isAndroid && (
+                  <button
+                    type="button"
+                    onClick={handleCopyUrl}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    {copiedUrl ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copiedUrl ? 'Copied! Paste in Chrome' : 'Copy Link for Chrome'}
+                  </button>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setShowInstallHelp(false)}
-              className="mt-4 w-full rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+              className="mt-4 w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
             >
               Got it
             </button>
