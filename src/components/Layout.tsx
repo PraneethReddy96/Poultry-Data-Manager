@@ -91,18 +91,18 @@ export function Layout({
   };
 
   const navContent = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 border-b border-slate-200 px-5 py-4">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-2.5 border-b border-slate-200 px-5 py-4 pr-12 lg:pr-5">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-white">
           <Feather className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-slate-900">{t('appName')}</div>
-          <div className="text-xs text-slate-500">{t('appTagline')}</div>
+          <div className="truncate text-sm font-semibold text-slate-900">{t('appName')}</div>
+          <div className="truncate text-xs text-slate-500">{t('appTagline')}</div>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 p-3">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3">
         {navItems.map((item) => {
           const active = item.id === activeTab;
           return (
@@ -110,18 +110,20 @@ export function Layout({
               key={item.id}
               type="button"
               onClick={() => handleNav(item.id)}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                 active
                   ? 'bg-emerald-50 text-emerald-800'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              <span className="flex items-center gap-2.5 text-left">
-                <span className={active ? 'text-emerald-700' : 'text-slate-400'}>{item.icon}</span>
-                {item.label}
+              <span className="flex min-w-0 items-center gap-2.5 text-left">
+                <span className={`shrink-0 ${active ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  {item.icon}
+                </span>
+                <span className="truncate">{item.label}</span>
               </span>
               {item.badge != null && item.badge > 0 && (
-                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 tabular-nums">
+                <span className="ml-2 shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 tabular-nums">
                   {item.badge}
                 </span>
               )}
@@ -130,8 +132,8 @@ export function Layout({
         })}
       </nav>
 
-      <div className="border-t border-slate-200 px-3.5 py-3">
-        <div className="mb-2.5 flex items-start justify-between gap-2">
+      <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+        <div className="mb-3 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-medium text-slate-900">{user.name}</div>
             <div className="truncate text-xs text-slate-500">{user.email}</div>
@@ -142,14 +144,14 @@ export function Layout({
             {roleLabel}
           </span>
         </div>
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <button
             type="button"
             onClick={() => {
               setMobileOpen(false);
               setShowChangePw(true);
             }}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
             <KeyRound className="h-3.5 w-3.5" />
             {t('changePassword')}
@@ -157,7 +159,7 @@ export function Layout({
           <button
             type="button"
             onClick={onLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
             <LogOut className="h-4 w-4" />
             {t('signOut')}
@@ -230,12 +232,12 @@ export function Layout({
           </div>
         </header>
 
-        <main className="mx-auto min-w-0 max-w-7xl px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">{children}</main>
+        <main className="mx-auto min-w-0 max-w-7xl px-3.5 py-4 pb-28 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">{children}</main>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-0.5 overflow-x-auto border-t border-slate-200 bg-white/95 px-1 py-1.5 shadow-[0_-2px_10px_rgba(15,23,42,0.05)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-1 overflow-x-auto border-t border-slate-200 bg-white/95 px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.05)] backdrop-blur lg:hidden"
         aria-label="Mobile navigation"
       >
         {navItems.map((item) => {
@@ -245,16 +247,18 @@ export function Layout({
               key={item.id}
               type="button"
               onClick={() => handleNav(item.id)}
-              className={`relative flex min-w-[68px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-[10px] font-medium transition-colors ${
+              className={`relative flex min-w-[78px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-medium leading-tight transition-colors ${
+                navItems.length <= 4 ? 'flex-1' : ''
+              } ${
                 active
                   ? 'bg-emerald-50 text-emerald-800'
                   : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
               }`}
             >
               <span className={active ? 'text-emerald-700' : 'text-slate-400'}>{item.icon}</span>
-              <span className="max-w-[74px] truncate">{item.label}</span>
+              <span className="max-w-[82px] truncate">{item.label}</span>
               {item.badge != null && item.badge > 0 && (
-                <span className="absolute right-2 top-0.5 rounded-full bg-rose-600 px-1.5 py-0 text-[9px] font-bold leading-4 text-white tabular-nums">
+                <span className="absolute right-2.5 top-1 rounded-full bg-rose-600 px-1.5 py-0 text-[9px] font-bold leading-4 text-white tabular-nums">
                   {item.badge}
                 </span>
               )}
