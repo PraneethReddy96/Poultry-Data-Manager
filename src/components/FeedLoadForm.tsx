@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import type { FeedCategory, FeedStockTxn, PendingPhoto } from '../types';
+import type { FeedCategory, FeedStockTxn, PendingPhoto, PhotoMeta } from '../types';
 import { KG_PER_TON, fmtNum, fmtTons, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 import { PhotoUploadField } from './PhotoUploadField';
@@ -55,6 +55,7 @@ export function FeedLoadForm({
   const [supplier, setSupplier] = useState('');
   const [notes, setNotes] = useState('');
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [existingPhotos, setExistingPhotos] = useState<PhotoMeta[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -80,12 +81,16 @@ export function FeedLoadForm({
       );
       setSupplier(editingTxn.supplier || '');
       setNotes(editingTxn.notes || '');
+      setExistingPhotos(editingTxn.photos || []);
       setPendingPhotos([]);
       setError('');
       setSuccessMsg('');
-    } else if (!selectedFeedItemId && feedCatalog.length > 0) {
-      const firstId = getFirstFeedItemId(feedCatalog);
-      if (firstId) setSelectedFeedItemId(firstId);
+    } else {
+      setExistingPhotos([]);
+      if (!selectedFeedItemId && feedCatalog.length > 0) {
+        const firstId = getFirstFeedItemId(feedCatalog);
+        if (firstId) setSelectedFeedItemId(firstId);
+      }
     }
   }, [editingTxn, feedCatalog]);
 
@@ -167,13 +172,22 @@ export function FeedLoadForm({
         hint={t('feedVehiclePhotoHint')}
         photoKind="feed_vehicle"
         kindOptions={['feed_vehicle', 'feed_slip', 'general']}
-        highlight={pendingPhotos.length === 0}
+        highlight={pendingPhotos.length === 0 && existingPhotos.length === 0}
         pending={pendingPhotos}
+        existing={existingPhotos}
         onAddPending={(p) => setPendingPhotos((prev) => [...prev, p])}
         onRemovePending={(id) => setPendingPhotos((prev) => prev.filter((p) => p.id !== id))}
         onCaptionChange={(id, caption) =>
           setPendingPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, caption } : p)))
         }
+        onDeleteExisting={async (photoId) => {
+          try {
+            await api.deletePhoto(photoId);
+            setExistingPhotos((prev) => prev.filter((p) => p.id !== photoId));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : t('photoUploadFailed'));
+          }
+        }}
         onError={setError}
       />
 
