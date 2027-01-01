@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { FeedCategory } from '../types';
+import type { FeedBatch, FeedCategory } from '../types';
 import { KG_PER_TON, fmtNum, fmtRupees, fmtTons, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -26,11 +26,12 @@ function getCategoryItems(catalog: FeedCategory[], targetName: string) {
 interface FeedBatchFormProps {
   feedCatalog: FeedCategory[];
   farmId?: number;
+  editingBatch?: FeedBatch | null;
   onSaved: () => void;
   onCancel?: () => void;
 }
 
-export function FeedBatchForm({ feedCatalog, farmId, onSaved, onCancel }: FeedBatchFormProps) {
+export function FeedBatchForm({ feedCatalog, farmId, editingBatch, onSaved, onCancel }: FeedBatchFormProps) {
   const { t, tFeedType } = useI18n();
 
   const ingredientItems = getCategoryItems(feedCatalog, 'Feed Ingredients');
@@ -50,6 +51,32 @@ export function FeedBatchForm({ feedCatalog, farmId, onSaved, onCancel }: FeedBa
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
+    if (editingBatch) {
+      const addIds = new Set(additiveItems.map((i) => i.id));
+      setBatchDate(editingBatch.batch_date);
+      setBatchName(editingBatch.batch_name || 'Mixed Feed');
+      setNotes(editingBatch.notes || '');
+      const nextIng: BatchRow[] = [];
+      const nextAdd: BatchRow[] = [];
+      for (const it of editingBatch.items || []) {
+        const row: BatchRow = {
+          feed_item_id: String(it.feed_item_id),
+          quantity: String(it.quantity_kg),
+          unit: 'kg',
+        };
+        if (addIds.has(it.feed_item_id)) nextAdd.push(row);
+        else nextIng.push(row);
+      }
+      setIngredientRows(
+        nextIng.length > 0
+          ? nextIng
+          : [{ feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '', quantity: '', unit: 'kg' }]
+      );
+      setAdditiveRows(nextAdd);
+      setError('');
+      setSuccessMsg('');
+      return;
+    }
     if (allIngredientFallback.length === 0) return;
     setIngredientRows((prev) => {
       if (prev.length === 1 && !prev[0].feed_item_id) {
@@ -57,7 +84,7 @@ export function FeedBatchForm({ feedCatalog, farmId, onSaved, onCancel }: FeedBa
       }
       return prev;
     });
-  }, [feedCatalog]);
+  }, [editingBatch, feedCatalog]);
 
   const pickNextUnused = (items: { id: number }[], current: BatchRow[]) => {
     const used = new Set(current.map((r) => r.feed_item_id));
@@ -90,28 +117,37 @@ export function FeedBatchForm({ feedCatalog, farmId, onSaved, onCancel }: FeedBa
 
     setSaving(true);
     try {
-      const res = await api.createFeedBatch({
-        batch_date: batchDate,
-        batch_name: batchName.trim() || 'Mixed Feed',
-        farm_id: farmId,
-        items: validItems,
-        notes: notes.trim(),
-      });
+      const res = editingBatch
+        ? await api.updateFeedBatch(editingBatch.id, {
+            batch_date: batchDate,
+            batch_name: batchName.trim() || 'Mixed Feed',
+            items: validItems,
+            notes: notes.trim(),
+          })
+        : await api.createFeedBatch({
+            batch_date: batchDate,
+            batch_name: batchName.trim() || 'Mixed Feed',
+            farm_id: farmId,
+            items: validItems,
+            notes: notes.trim(),
+          });
       const costPerTon = (res.batch.cost_per_kg || 0) * KG_PER_TON;
       setSuccessMsg(
-        `Saved "${res.batch.batch_name}" (${fmtTons(res.batch.total_kg)} ${t('tons')})${
+        `${editingBatch ? 'Updated' : 'Saved'} "${res.batch.batch_name}" (${fmtTons(res.batch.total_kg)} ${t('tons')})${
           costPerTon > 0 ? ` · Auto cost ${fmtRupees(costPerTon, 0)}/ton` : ''
         }.`
       );
-      setIngredientRows([
-        {
-          feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '',
-          quantity: '',
-          unit: 'kg',
-        },
-      ]);
-      setAdditiveRows([]);
-      setNotes('');
+      if (!editingBatch) {
+        setIngredientRows([
+          {
+            feed_item_id: allIngredientFallback[0] ? String(allIngredientFallback[0].id) : '',
+            quantity: '',
+            unit: 'kg',
+          },
+        ]);
+        setAdditiveRows([]);
+        setNotes('');
+      }
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -367,7 +403,7 @@ export function FeedBatchForm({ feedCatalog, farmId, onSaved, onCancel }: FeedBa
             disabled={saving || totalBatchKg <= 0}
             className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
           >
-            {saving ? t('saving') : 'Save Mixed Batch'}
+            {saving ? t('saving') : editingBatch ? t('saveChanges') : 'Save Mixed Batch'}
           </button>
         </div>
       </div>

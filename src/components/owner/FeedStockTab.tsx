@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Trash2, X, FolderCog, Camera, Layers } from 'lucide-react';
+import { Pencil, Plus, Trash2, X, FolderCog, Camera, Layers } from 'lucide-react';
 import { api } from '../../api';
-import type { FeedBatchesResponse, FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
+import type { FeedBatch, FeedBatchesResponse, FeedCategory, FeedStockResponse, FeedStockTxn, PendingPhoto } from '../../types';
 import { KG_PER_TON, fmtCompactNum, fmtCompactRupees, fmtRupees, fmtTons, formatShortDate, kgToTons } from '../../utils/format';
 import { useI18n } from '../../i18n/I18nContext';
 import { PhotoUploadField } from '../PhotoUploadField';
@@ -23,7 +23,9 @@ interface FeedStockTabProps {
 export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, onRefresh, onError }: FeedStockTabProps) {
   const { t, tFeedType } = useI18n();
   const [showForm, setShowForm] = useState(false);
+  const [editingTxn, setEditingTxn] = useState<FeedStockTxn | null>(null);
   const [showBatchForm, setShowBatchForm] = useState(false);
+  const [editingBatch, setEditingBatch] = useState<FeedBatch | null>(null);
   const [showCatalog, setShowCatalog] = useState(false);
 
   // Attach photos modal for existing feed delivery
@@ -155,8 +157,10 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
         <button
           type="button"
           onClick={() => {
+            setEditingBatch(null);
             setShowBatchForm((v) => !v);
             setShowForm(false);
+            setEditingTxn(null);
           }}
           className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
             showBatchForm
@@ -170,8 +174,10 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
         <button
           type="button"
           onClick={() => {
+            setEditingTxn(null);
             setShowForm(true);
             setShowBatchForm(false);
+            setEditingBatch(null);
           }}
           className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-800"
         >
@@ -336,12 +342,17 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
         <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h3 className="text-base font-semibold text-slate-900">{t('feedLoadTitle')}</h3>
+              <h3 className="text-base font-semibold text-slate-900">
+                {editingTxn ? 'Edit Feed Stock / Rate' : t('feedLoadTitle')}
+              </h3>
               <p className="mt-0.5 text-xs text-slate-500">{t('feedLoadSubtitle')}</p>
             </div>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setShowForm(false);
+                setEditingTxn(null);
+              }}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
             >
               <X className="h-4 w-4" />
@@ -351,11 +362,16 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
             feedCatalog={feedCatalog}
             isManager
             farmId={farmId}
+            editingTxn={editingTxn}
             onSaved={() => {
               setShowForm(false);
+              setEditingTxn(null);
               onRefresh();
             }}
-            onCancel={() => setShowForm(false)}
+            onCancel={() => {
+              setShowForm(false);
+              setEditingTxn(null);
+            }}
           />
         </div>
       )}
@@ -364,14 +380,19 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
         <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h3 className="text-base font-semibold text-slate-900">Mix Feed Batch</h3>
+              <h3 className="text-base font-semibold text-slate-900">
+                {editingBatch ? 'Edit Mixed Feed Batch' : 'Mix Feed Batch'}
+              </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 Combine raw ingredients once into Ready Mixed Feed. Cost per ton is calculated automatically from ingredient rates.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setShowBatchForm(false)}
+              onClick={() => {
+                setShowBatchForm(false);
+                setEditingBatch(null);
+              }}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
             >
               <X className="h-4 w-4" />
@@ -380,11 +401,16 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
           <FeedBatchForm
             feedCatalog={feedCatalog}
             farmId={farmId}
+            editingBatch={editingBatch}
             onSaved={() => {
               setShowBatchForm(false);
+              setEditingBatch(null);
               onRefresh();
             }}
-            onCancel={() => setShowBatchForm(false)}
+            onCancel={() => {
+              setShowBatchForm(false);
+              setEditingBatch(null);
+            }}
           />
         </div>
       )}
@@ -443,14 +469,30 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
                     <td className="px-4 py-3 text-xs text-slate-500">{b.notes || t('none')}</td>
                     {canDelete && (
                       <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBatch(b.id, b.batch_name)}
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                          title={t('delete')}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBatch(b);
+                              setShowBatchForm(true);
+                              setShowForm(false);
+                              setEditingTxn(null);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title={t('edit')}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBatch(b.id, b.batch_name)}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            title={t('delete')}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -581,14 +623,30 @@ export function FeedStockTab({ data, batches, feedCatalog, farmId, canDelete, on
                   <td className="px-4 py-3 text-xs text-slate-500">{tx.notes || t('none')}</td>
                   {canDelete && (
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(tx.id)}
-                        className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                        title={t('delete')}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTxn(tx);
+                            setShowForm(true);
+                            setShowBatchForm(false);
+                            setEditingBatch(null);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          title={t('edit')}
+                        >
+                          <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(tx.id)}
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                          title={t('delete')}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>

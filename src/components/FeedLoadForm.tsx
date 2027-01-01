@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import type { FeedCategory, PendingPhoto } from '../types';
+import type { FeedCategory, FeedStockTxn, PendingPhoto } from '../types';
 import { KG_PER_TON, fmtNum, fmtTons, todayLocal } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 import { PhotoUploadField } from './PhotoUploadField';
@@ -12,6 +12,7 @@ interface FeedLoadFormProps {
   feedCatalog: FeedCategory[];
   isManager?: boolean;
   farmId?: number;
+  editingTxn?: FeedStockTxn | null;
   onSaved: () => void;
   onCancel?: () => void;
 }
@@ -33,6 +34,7 @@ export function FeedLoadForm({
   feedCatalog,
   isManager = false,
   farmId,
+  editingTxn,
   onSaved,
   onCancel,
 }: FeedLoadFormProps) {
@@ -58,11 +60,34 @@ export function FeedLoadForm({
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
-    if (!selectedFeedItemId && feedCatalog.length > 0) {
+    if (editingTxn) {
+      setTxnDate(editingTxn.txn_date);
+      setTxnType(editingTxn.txn_type === 'adjustment' ? 'adjustment' : 'in');
+      const targetId = editingTxn.feed_item_id ? String(editingTxn.feed_item_id) : '';
+      if (targetId) {
+        const gIdx = inventoryCatalog.findIndex((c) =>
+          c.items.some((it) => String(it.id) === targetId)
+        );
+        if (gIdx >= 0) setActiveGroupIdx(gIdx);
+        setSelectedFeedItemId(targetId);
+      }
+      setQuantity(String(editingTxn.quantity_kg));
+      setUnit('kg');
+      setCostPerTon(
+        editingTxn.cost_per_kg > 0
+          ? String(Number((editingTxn.cost_per_kg * KG_PER_TON).toFixed(2)))
+          : ''
+      );
+      setSupplier(editingTxn.supplier || '');
+      setNotes(editingTxn.notes || '');
+      setPendingPhotos([]);
+      setError('');
+      setSuccessMsg('');
+    } else if (!selectedFeedItemId && feedCatalog.length > 0) {
       const firstId = getFirstFeedItemId(feedCatalog);
       if (firstId) setSelectedFeedItemId(firstId);
     }
-  }, [feedCatalog, selectedFeedItemId]);
+  }, [editingTxn, feedCatalog]);
 
   const rawQty = Number(quantity || 0);
   const quantityKg =
@@ -78,7 +103,7 @@ export function FeedLoadForm({
     }
     setSaving(true);
     try {
-      const res = await api.addFeedStock({
+      const payload = {
         txn_date: txnDate,
         txn_type: isManager ? txnType : 'in',
         farm_id: isManager && farmId ? farmId : undefined,
@@ -87,13 +112,16 @@ export function FeedLoadForm({
         cost_per_kg: isManager ? Number((Number(costPerTon || 0) / KG_PER_TON).toFixed(6)) : 0,
         supplier,
         notes,
-      });
-      const createdTxn = res.transaction as { id?: number } | undefined;
-      if (createdTxn?.id && pendingPhotos.length > 0) {
+      };
+      const res = editingTxn
+        ? await api.updateFeedStock(editingTxn.id, payload)
+        : await api.addFeedStock(payload);
+      const savedTxn = res.transaction as { id?: number } | undefined;
+      if (savedTxn?.id && pendingPhotos.length > 0) {
         for (const p of pendingPhotos) {
           await api.uploadPhoto({
             entity_type: 'feed_stock',
-            entity_id: createdTxn.id,
+            entity_id: savedTxn.id,
             photo_kind: p.photo_kind,
             data_url: p.data_url,
             original_name: p.original_name,
@@ -101,12 +129,14 @@ export function FeedLoadForm({
           });
         }
       }
-      setQuantity('');
-      setCostPerTon('');
-      setSupplier('');
-      setNotes('');
+      if (!editingTxn) {
+        setQuantity('');
+        setCostPerTon('');
+        setSupplier('');
+        setNotes('');
+      }
       setPendingPhotos([]);
-      setSuccessMsg(t('feedLoadSaved'));
+      setSuccessMsg(editingTxn ? t('logUpdatedMsg') : t('feedLoadSaved'));
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('logSaveFailed'));
@@ -303,7 +333,7 @@ export function FeedLoadForm({
           disabled={saving}
           className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
         >
-          {saving ? t('saving') : t('saveFeedLoad')}
+          {saving ? t('saving') : editingTxn ? t('saveChanges') : t('saveFeedLoad')}
         </button>
       </div>
     </form>

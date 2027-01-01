@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import type { MedicineLog, Shed } from '../../types';
 import { VACCINE_METHODS, fmtCompactRupees, fmtRupees, formatShortDate, todayLocal } from '../../utils/format';
@@ -25,6 +25,7 @@ export function MedicineRegisterTab({
 }: MedicineRegisterTabProps) {
   const { t, tVaccineMethod } = useI18n();
   const [showForm, setShowForm] = useState(false);
+  const [editingMed, setEditingMed] = useState<MedicineLog | null>(null);
   const [shedId, setShedId] = useState<number>(sheds[0]?.id ?? 0);
   const [logDate, setLogDate] = useState(todayLocal());
   const [medicineName, setMedicineName] = useState('');
@@ -45,11 +46,41 @@ export function MedicineRegisterTab({
     return t('catDisinfectant');
   };
 
+  const resetForm = () => {
+    setEditingMed(null);
+    setShedId(sheds[0]?.id ?? 0);
+    setLogDate(todayLocal());
+    setMedicineName('');
+    setCategory('vitamin');
+    setDose('');
+    setMethod('Drinking Water');
+    setDurationDays('1');
+    setCost('');
+    setReason('');
+    setNotes('');
+  };
+
+  const openEditForm = (m: MedicineLog) => {
+    setEditingMed(m);
+    setShedId(m.shed_id);
+    setLogDate(m.log_date);
+    setMedicineName(m.medicine_name);
+    setCategory(m.category);
+    setDose(m.dose || '');
+    setMethod(m.method || 'Drinking Water');
+    setDurationDays(String(m.duration_days || 1));
+    setCost(m.cost > 0 ? String(m.cost) : '');
+    setReason(m.reason || '');
+    setNotes(m.notes || '');
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.createMedicine({
+      const payload = {
         shed_id: shedId || sheds[0]?.id,
         log_date: logDate,
         medicine_name: medicineName,
@@ -60,12 +91,13 @@ export function MedicineRegisterTab({
         cost: Number(cost || 0),
         reason,
         notes,
-      });
-      setMedicineName('');
-      setDose('');
-      setCost('');
-      setReason('');
-      setNotes('');
+      };
+      if (editingMed) {
+        await api.updateMedicine(editingMed.id, payload);
+      } else {
+        await api.createMedicine(payload);
+      }
+      resetForm();
       setShowForm(false);
       onRefresh();
     } catch (err) {
@@ -97,7 +129,10 @@ export function MedicineRegisterTab({
 
         <button
           type="button"
-          onClick={() => setShowForm(true)}
+          onClick={() => {
+            resetForm();
+            setShowForm(true);
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
         >
           <Plus className="h-4 w-4" /> {t('addMedicine')}
@@ -107,10 +142,15 @@ export function MedicineRegisterTab({
       {showForm && (
         <form onSubmit={handleSubmit} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-slate-900">{t('addMedicine')}</h3>
+            <h3 className="text-base font-semibold text-slate-900">
+              {editingMed ? 'Edit Medicine Entry' : t('addMedicine')}
+            </h3>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
             >
               <X className="h-4 w-4" />
@@ -232,7 +272,10 @@ export function MedicineRegisterTab({
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
               className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               {t('cancel')}
@@ -242,7 +285,7 @@ export function MedicineRegisterTab({
               disabled={saving}
               className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
             >
-              {saving ? t('saving') : t('save')}
+              {saving ? t('saving') : editingMed ? t('saveChanges') : t('save')}
             </button>
           </div>
         </form>
@@ -298,14 +341,24 @@ export function MedicineRegisterTab({
                     </td>
                     {canDelete && (
                       <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(m.id)}
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                          title={t('delete')}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(m)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title={t('edit')}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> {t('edit')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(m.id)}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            title={t('delete')}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

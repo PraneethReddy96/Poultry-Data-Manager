@@ -2628,6 +2628,85 @@ app.post('/api/feed-batches', requireAuth, requireRole('owner', 'supervisor'), (
   res.status(201).json({ batch: created, summary: getFeedBatchSummary(farmId) });
 });
 
+app.put('/api/feed-batches/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM feed_batches WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Feed batch not found.' });
+
+  const batchDate = String(req.body?.batch_date || existing.batch_date).trim();
+  const batchName = String(req.body?.batch_name ?? existing.batch_name).trim() || 'Mixed Feed';
+  const notes = String(req.body?.notes ?? existing.notes ?? '').trim();
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  const validItems = rawItems
+    .map((it) => ({
+      feed_item_id: Number(it?.feed_item_id),
+      quantity_kg: Number(it?.quantity_kg),
+    }))
+    .filter((it) => it.feed_item_id > 0 && Number.isFinite(it.quantity_kg) && it.quantity_kg > 0);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(batchDate)) {
+    return res.status(400).json({ error: 'Invalid batch date.' });
+  }
+  if (validItems.length === 0) {
+    return res.status(400).json({ error: 'Add at least one ingredient with quantity greater than 0.' });
+  }
+
+  const itemRateStmt = db.prepare(
+    'SELECT rate_per_kg FROM feed_item_rates WHERE feed_item_id = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1'
+  );
+  const purchaseRateStmt = db.prepare(
+    "SELECT cost_per_kg FROM feed_stock_txns WHERE feed_item_id = ? AND txn_type = 'in' AND cost_per_kg > 0 ORDER BY txn_date DESC, id DESC LIMIT 1"
+  );
+  const itemCheckStmt = db.prepare('SELECT id FROM feed_items WHERE id = ?');
+
+  let totalKg = 0;
+  let totalCost = 0;
+  const pricedItems = [];
+  for (const it of validItems) {
+    if (!itemCheckStmt.get(it.feed_item_id)) {
+      return res.status(400).json({ error: 'Selected ingredient does not exist.' });
+    }
+    const rateRow = itemRateStmt.get(it.feed_item_id, batchDate);
+    const purchRow = purchaseRateStmt.get(it.feed_item_id);
+    const ratePerKg = Number(rateRow?.rate_per_kg || purchRow?.cost_per_kg || 0);
+    totalKg += it.quantity_kg;
+    totalCost += it.quantity_kg * ratePerKg;
+    pricedItems.push({ ...it, rate_per_kg: ratePerKg });
+  }
+  const costPerKg = totalKg > 0 ? Number((totalCost / totalKg).toFixed(4)) : 0;
+
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE feed_batches
+       SET batch_date = ?, batch_name = ?, total_kg = ?, total_cost = ?, cost_per_kg = ?, notes = ?
+       WHERE id = ?`
+    ).run(
+      batchDate,
+      batchName,
+      Number(totalKg.toFixed(3)),
+      Number(totalCost.toFixed(2)),
+      costPerKg,
+      notes,
+      id
+    );
+    db.prepare('DELETE FROM feed_batch_items WHERE batch_id = ?').run(id);
+    const insItem = db.prepare(
+      'INSERT INTO feed_batch_items (batch_id, feed_item_id, quantity_kg, rate_per_kg) VALUES (?, ?, ?, ?)'
+    );
+    for (const pi of pricedItems) {
+      insItem.run(id, pi.feed_item_id, Number(pi.quantity_kg.toFixed(3)), pi.rate_per_kg);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  const updated = db.prepare('SELECT * FROM feed_batches WHERE id = ?').get(id);
+  res.json({ batch: updated, summary: getFeedBatchSummary(existing.farm_id) });
+});
+
 app.delete('/api/feed-batches/:id', requireAuth, requireRole('owner'), (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT id FROM feed_batches WHERE id = ?').get(id);
@@ -2711,6 +2790,55 @@ app.post('/api/feed-stock', requireAuth, (req, res) => {
     )
     .get(Number(info.lastInsertRowid));
   res.status(201).json({ transaction: attachPhotos('feed_stock', [row])[0] });
+});
+
+app.put('/api/feed-stock/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const txnId = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM feed_stock_txns WHERE id = ?').get(txnId);
+  if (!existing) return res.status(404).json({ error: 'Transaction not found.' });
+
+  const txnDate = String(req.body?.txn_date || existing.txn_date).trim();
+  const txnType = req.body?.txn_type === 'adjustment' ? 'adjustment' : 'in';
+  let feedItemId = req.body?.feed_item_id ? Number(req.body.feed_item_id) : existing.feed_item_id;
+  let feedType = existing.feed_type;
+  const quantityKg = Number(req.body?.quantity_kg ?? existing.quantity_kg);
+  const costPerKg = Math.max(0, Number(req.body?.cost_per_kg ?? existing.cost_per_kg ?? 0));
+  const supplier = String(req.body?.supplier ?? existing.supplier ?? '').trim();
+  const notes = String(req.body?.notes ?? existing.notes ?? '').trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(txnDate)) {
+    return res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+  }
+  if (Number.isNaN(quantityKg) || quantityKg === 0 || (txnType === 'in' && quantityKg < 0)) {
+    return res.status(400).json({ error: 'Enter a valid feed quantity in kg.' });
+  }
+  if (feedItemId) {
+    const item = db.prepare('SELECT id, name FROM feed_items WHERE id = ?').get(feedItemId);
+    if (!item) return res.status(400).json({ error: 'Selected feed item not found.' });
+    feedType = item.name;
+  }
+
+  db.prepare(
+    `UPDATE feed_stock_txns
+     SET txn_date = ?, txn_type = ?, feed_type = ?, feed_item_id = ?,
+         quantity_kg = ?, cost_per_kg = ?, supplier = ?, notes = ?
+     WHERE id = ?`
+  ).run(txnDate, txnType, feedType, feedItemId, quantityKg, costPerKg, supplier, notes, txnId);
+
+  const row = db
+    .prepare(
+      `SELECT t.*, s.code AS shed_code, u.name AS created_by_name,
+              COALESCE(i.name, t.feed_type) AS item_name,
+              COALESCE(c.name, '') AS category_name
+       FROM feed_stock_txns t
+       LEFT JOIN sheds s ON s.id = t.shed_id
+       LEFT JOIN users u ON u.id = t.created_by
+       LEFT JOIN feed_items i ON i.id = t.feed_item_id
+       LEFT JOIN feed_categories c ON c.id = i.category_id
+       WHERE t.id = ?`
+    )
+    .get(txnId);
+  res.json({ transaction: attachPhotos('feed_stock', [row])[0] });
 });
 
 app.delete('/api/feed-stock/:id', requireAuth, requireRole('owner'), (req, res) => {
@@ -2980,6 +3108,41 @@ app.post('/api/medicines', requireAuth, requireRole('owner', 'supervisor'), (req
     .run(shedId, logDate, medicineName, category, dose, method, durationDays, cost, reason, notes, req.user.id);
 
   res.status(201).json({ id: Number(info.lastInsertRowid) });
+});
+
+app.put('/api/medicines/:id', requireAuth, requireRole('owner'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM medicine_logs WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Entry not found.' });
+
+  const shedId = Number(req.body?.shed_id ?? existing.shed_id);
+  const logDate = String(req.body?.log_date || existing.log_date).trim();
+  const medicineName = String(req.body?.medicine_name ?? existing.medicine_name).trim();
+  const category = ['medicine', 'vitamin', 'supplement', 'dewormer', 'disinfectant'].includes(req.body?.category)
+    ? req.body.category
+    : existing.category;
+  const dose = String(req.body?.dose ?? existing.dose ?? '').trim();
+  const method = String(req.body?.method ?? existing.method ?? 'Drinking Water').trim();
+  const durationDays = Math.max(1, Math.round(Number(req.body?.duration_days ?? existing.duration_days ?? 1)));
+  const cost = Math.max(0, Number(req.body?.cost ?? existing.cost ?? 0));
+  const reason = String(req.body?.reason ?? existing.reason ?? '').trim();
+  const notes = String(req.body?.notes ?? existing.notes ?? '').trim();
+
+  if (!shedId || !medicineName) {
+    return res.status(400).json({ error: 'Shed and medicine name are required.' });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate)) {
+    return res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+  }
+
+  db.prepare(
+    `UPDATE medicine_logs
+     SET shed_id = ?, log_date = ?, medicine_name = ?, category = ?, dose = ?,
+         method = ?, duration_days = ?, cost = ?, reason = ?, notes = ?
+     WHERE id = ?`
+  ).run(shedId, logDate, medicineName, category, dose, method, durationDays, cost, reason, notes, id);
+
+  res.json({ ok: true, id });
 });
 
 app.delete('/api/medicines/:id', requireAuth, requireRole('owner'), (req, res) => {

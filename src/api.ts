@@ -276,6 +276,8 @@ export const api = {
     }>('/api/feed-loads/mine'),
   addFeedStock: (payload: Record<string, unknown>) =>
     request<{ transaction: unknown }>('/api/feed-stock', { method: 'POST', body: JSON.stringify(payload) }),
+  updateFeedStock: (id: number, payload: Record<string, unknown>) =>
+    request<{ transaction: unknown }>(`/api/feed-stock/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteFeedStock: (id: number) =>
     request<{ deleted: boolean }>(`/api/feed-stock/${id}`, { method: 'DELETE' }),
 
@@ -294,6 +296,19 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(payload),
   }),
+  updateFeedBatch: (
+    id: number,
+    payload: {
+      batch_date: string;
+      batch_name?: string;
+      items: { feed_item_id: number; quantity_kg: number }[];
+      notes?: string;
+    }
+  ) =>
+    request<{ batch: FeedBatch; summary: FeedBatchesResponse['summary'] }>(`/api/feed-batches/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteFeedBatch: (id: number) =>
     request<{ deleted: boolean }>(`/api/feed-batches/${id}`, { method: 'DELETE' }),
 
@@ -331,6 +346,8 @@ export const api = {
   },
   createMedicine: (payload: Record<string, unknown>) =>
     request<{ id: number }>('/api/medicines', { method: 'POST', body: JSON.stringify(payload) }),
+  updateMedicine: (id: number, payload: Record<string, unknown>) =>
+    request<{ ok: boolean; id: number }>(`/api/medicines/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteMedicine: (id: number) =>
     request<{ deleted: boolean }>(`/api/medicines/${id}`, { method: 'DELETE' }),
 
