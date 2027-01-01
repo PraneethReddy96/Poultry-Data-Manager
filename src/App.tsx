@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api, setSessionToken, setUnauthorizedHandler } from './api';
 import type { User } from './types';
 import { LoginPage } from './pages/LoginPage';
 import { SupervisorDashboard } from './pages/SupervisorDashboard';
@@ -14,17 +14,23 @@ export default function App() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
     api
       .me()
       .then(({ user }) => setUser(user))
-      .catch(() => setUser(null))
+      .catch((err) => {
+        if (err?.status === 401) setSessionToken(null);
+        setUser(null);
+      })
       .finally(() => setChecking(false));
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const handleLogout = async () => {
     try {
       await api.logout();
     } finally {
+      setSessionToken(null);
       setUser(null);
     }
   };

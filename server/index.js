@@ -16,6 +16,7 @@ import {
   hashPassword,
   generateSessionToken,
   hashToken,
+  extractSessionToken,
   setSessionCookie,
   clearSessionCookie,
   getSessionExpiryIso,
@@ -341,7 +342,7 @@ app.post('/api/auth/login', (req, res) => {
     user.id,
     getSessionExpiryIso()
   );
-  setSessionCookie(res, token);
+  setSessionCookie(res, token, req);
 
   const assignedShedIds = db
     .prepare('SELECT shed_id FROM shed_assignments WHERE user_id = ?')
@@ -349,6 +350,7 @@ app.post('/api/auth/login', (req, res) => {
     .map((r) => r.shed_id);
 
   res.json({
+    token,
     user: {
       id: user.id,
       name: user.name,
@@ -397,13 +399,12 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  const cookieHeader = req.headers.cookie || '';
-  const match = cookieHeader.match(/fl_session=([^;]+)/);
-  if (match) {
-    const tokenHash = hashToken(decodeURIComponent(match[1]));
+  const token = extractSessionToken(req);
+  if (token) {
+    const tokenHash = hashToken(token);
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
   }
-  clearSessionCookie(res);
+  clearSessionCookie(res, req);
   res.json({ ok: true });
 });
 

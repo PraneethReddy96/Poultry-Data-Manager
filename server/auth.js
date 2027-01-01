@@ -39,9 +39,25 @@ export function parseCookies(cookieHeader) {
   return cookies;
 }
 
-export function setSessionCookie(res, token) {
+export function extractSessionToken(req) {
+  const authHeader = req.headers?.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookies(req.headers?.cookie);
+  return cookies[SESSION_COOKIE] || null;
+}
+
+function shouldUseSecureCookie(req) {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+  return Boolean(req?.secure || req?.headers?.['x-forwarded-proto'] === 'https');
+}
+
+export function setSessionCookie(res, token, req) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-  const secure = process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE === 'true';
+  const secure = shouldUseSecureCookie(req);
   const parts = [
     `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
@@ -53,8 +69,8 @@ export function setSessionCookie(res, token) {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-export function clearSessionCookie(res) {
-  const secure = process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE === 'true';
+export function clearSessionCookie(res, req) {
+  const secure = shouldUseSecureCookie(req);
   const parts = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
   if (secure) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
@@ -66,8 +82,7 @@ export function getSessionExpiryIso() {
 
 export function createAuthMiddleware(db) {
   return function requireAuth(req, res, next) {
-    const cookies = parseCookies(req.headers.cookie);
-    const token = cookies[SESSION_COOKIE];
+    const token = extractSessionToken(req);
     if (!token) {
       return res.status(401).json({ error: 'Authentication required' });
     }
@@ -88,7 +103,7 @@ export function createAuthMiddleware(db) {
       if (session) {
         db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
       }
-      clearSessionCookie(res);
+      clearSessionCookie(res, req);
       return res.status(401).json({ error: 'Session expired. Please log in again.' });
     }
 

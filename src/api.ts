@@ -20,12 +20,45 @@ import type {
   VaccineSchedule,
 } from './types';
 
+const TOKEN_STORAGE_KEY = 'ba_session_token';
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setSessionToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}
+
+export function getSessionToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
+}
+
+const AUTH_EXEMPT_401_PATHS = [
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/change-password',
+];
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const token = getSessionToken();
   const res = await fetch(url, {
     credentials: 'include',
     cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
     ...options,
@@ -35,6 +68,10 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const data = isJson ? await res.json() : null;
 
   if (!res.ok) {
+    if (res.status === 401 && !AUTH_EXEMPT_401_PATHS.some((p) => url.startsWith(p))) {
+      setSessionToken(null);
+      if (unauthorizedHandler) unauthorizedHandler();
+    }
     const err = new Error(data?.error || `Request failed (${res.status})`) as Error & {
       status?: number;
       payload?: unknown;
@@ -48,12 +85,21 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   // Auth
-  login: (email: string, password: string) =>
-    request<{ user: User }>('/api/auth/login', {
+  login: async (email: string, password: string) => {
+    const res = await request<{ user: User; token?: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
-    }),
-  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+    });
+    if (res.token) setSessionToken(res.token);
+    return { user: res.user };
+  },
+  logout: async () => {
+    try {
+      return await request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setSessionToken(null);
+    }
+  },
   me: () => request<{ user: User; today: string }>('/api/auth/me'),
   changePassword: (current_password: string, new_password: string) =>
     request<{ ok: boolean; user: User }>('/api/auth/change-password', {
